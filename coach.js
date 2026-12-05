@@ -77,7 +77,7 @@
     if (w.key !== C.key) { C.key = w.key; C.ideas = []; wordIdx++; C.fill(true); }
     if (!C.ideas.length) C.ideas = localIdeas().slice(0, 3);
     el.className = 'sugg' + (C.min ? ' min' : '');
-    el.innerHTML = `<div class="in"><div style="display:flex;flex-direction:column;margin-right:4px"><span class="tiny" style="letter-spacing:.1em;text-transform:uppercase;color:var(--violet);font-weight:700">Suggestions ${C.loading ? '…' : ''}</span><span class="tiny muted ctx">${esc(w.label)}</span></div>
+    el.innerHTML = `<div class="in"><div style="display:flex;flex-direction:column;margin-right:4px"><span class="tiny" style="letter-spacing:.1em;text-transform:uppercase;color:var(--violet);font-weight:700">Suggestions ${C.loading ? '<span class="hg hg-sm" aria-hidden="true"></span>' : ''}</span><span class="tiny muted ctx">${esc(w.label)}</span></div>
       <div class="chips row" style="gap:8px;flex:1 1 400px">${C.ideas.map((i, k) => `<button class="chip" onclick="MS.coach.apply(${k})">${esc(i.label)}<small>${esc(i.why || '')}</small></button>`).join('')}${C.wordChip()}</div>
       <div class="row" style="gap:6px;margin-left:auto"><button class="btn sm ask" onclick="MS.coach.more()">3 more</button><button class="btn sm ask" onclick="MS.coach.ask()">Ask</button><button class="btn sm" onclick="MS.undo()">Undo</button>${MS.helpBtn('suggestions', '?')}<button class="btn sm ghost" onclick="MS.coach.toggle()" aria-label="${C.min ? 'Show suggestions' : 'Hide suggestions'}">${C.min ? 'Show' : 'Hide'}</button></div></div>`;
   };
