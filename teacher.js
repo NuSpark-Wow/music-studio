@@ -181,7 +181,10 @@
     const stepKey = st.k + '|' + st.say;
     if (C.lastStep && stepKey !== C.lastStep && T.ui === 'pill' && L !== 'Advanced') { T.peekUntil = Date.now() + 6000; clearTimeout(peekT); peekT = setTimeout(() => C.render(), 6100); }
     C.lastStep = stepKey;
-    el.className = 'sugg teach corner ' + T.ui + ' lv-' + L.toLowerCase();
+    // In the studio, an open Mr. Paul sits under the staffs (never over the piano or the staff); the small gold button stays in the corner
+    const dock = document.getElementById('tdock'), canDock = !!dock && T.ui === 'open' && window.innerWidth > 900;
+    if (canDock) { if (el.parentNode !== dock) dock.appendChild(el); } else if (el.parentNode !== document.body) document.body.appendChild(el);
+    el.className = 'sugg teach ' + (canDock ? 'docked ' : 'corner ') + T.ui + ' lv-' + L.toLowerCase();
     if (T.ui === 'off') {
       el.innerHTML = `<button class="ttab" onclick="MS.teacher.back()" aria-label="Show Mr. Paul" title="Show Mr. Paul">🧑‍🏫</button>`;
       pulse(st); return;

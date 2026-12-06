@@ -10,7 +10,8 @@
   const BOTTOM = { treble: 30, bass: 18 };
   const SHARP_STEPS = { treble: [38, 35, 39, 36, 33, 37, 34], bass: [24, 21, 25, 22, 19, 23, 20] };
   const FLAT_STEPS = { treble: [34, 37, 33, 36, 32, 35, 31], bass: [20, 23, 19, 22, 18, 21, 17] };
-  const DYN = { pp: 0.45, p: 0.6, mp: 0.8, mf: 1, f: 1.25, ff: 1.5 };
+  const DYN = { pp: 0.32, p: 0.45, mp: 0.6, mf: 0.74, f: 0.88, ff: 1 }; // loudest stays under the limit so nothing crackles
+  const VMAX = 1.05;
   const TEMPOS = [['Largo', 40, 59, 52], ['Adagio', 60, 75, 68], ['Andante', 76, 95, 84], ['Moderato', 96, 115, 104], ['Allegro', 116, 150, 128], ['Presto', 151, 200, 168]];
   const wordFor = b => TEMPOS.find(t => b >= t[1] && b <= t[2]) || (b < 40 ? TEMPOS[0] : TEMPOS[5]);
   const bpmFor = w => (TEMPOS.find(t => t[0] === w) || TEMPOS[3])[3];
@@ -29,7 +30,7 @@
   };
   const fmt = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
   const clone = o => JSON.parse(JSON.stringify(o));
-  const LN = MS.learn = { L: null, orig: null, versions: [], sel: null, card: null, say: null, before: null, beforeAt: null, tips: [], asks: [], log: [], busy: false, timers: [], mood: 'Happy', tsPick: 4, styleBefore: null };
+  const LN = MS.learn = { L: null, orig: null, versions: [], sel: null, card: null, say: null, before: null, beforeAt: null, tips: [], asks: [], log: [], busy: false, timers: [], mood: 'Happy', tsPick: 4, styleBefore: null, dirty: 0, savedAs: 0, rw: null };
 
   // ---------- notes ----------
   const n = (p, d, x) => Object.assign({ p, d, art: '', tie: false }, x || {});
@@ -99,7 +100,7 @@
     let v = levelAt(t);
     (L.marks.hair || []).forEach(h => {
       const s0 = h.m * ts + h.b, s1 = h.tm * ts + h.tb; if (s1 <= s0 || t < s0 || t > s1) return;
-      const from = levelAt(s0), nx = marks.find(x => x.t >= s1 - 0.01), to = nx ? nx.v : (h.t === 'cresc' ? from * 1.4 : from / 1.4);
+      const from = levelAt(s0), nx = marks.find(x => x.t >= s1 - 0.01), to = nx ? nx.v : (h.t === 'cresc' ? Math.min(1, from * 1.3) : from / 1.3);
       v = from + (to - from) * ((t - s0) / (s1 - s0));
     });
     return v;
@@ -110,7 +111,7 @@
     for (let m = m0; m < m1; m++) {
       let b = 0;
       (st.m[m] || []).forEach(x => {
-        const v = (opts && opts.flatVel) ? 1 : velAt(L, m, b) * (x.art === 'acc' ? 1.35 : 1);
+        const v = (opts && opts.flatVel) ? 0.8 : Math.min(VMAX, velAt(L, m, b) * (x.art === 'acc' ? 1.25 : 1));
         if (x.p == null) out.push({ p: null, d: x.d });
         else if (x.art === 'stac') out.push({ p: x.p, d: x.d * 0.45, v }, { p: null, d: x.d * 0.55 });
         else out.push({ p: x.p, d: x.d, v, tie: x.tie });
@@ -179,9 +180,9 @@
 
   // ---------- the dictionary: every symbol, in plain English ----------
   const T = {
-    treble: { name: 'Treble clef', what: 'The **treble clef** (also called the G clef) sits at the start of the staff and tells you the notes are in the higher range. Its curl wraps around the second line, which is the note **G**.', when: 'Used for higher instruments and voices: melody, flute, violin, trumpet, the right hand on piano.', adv: 'Lines from bottom to top are E-G-B-D-F; spaces spell F-A-C-E.', hear: () => seq([67, 71, 74, 79, 83].map(p => ({ p, d: 1, v: 1 })), melInst(), 100) },
-    bass: { name: 'Bass clef', what: 'The **bass clef** (also called the F clef) tells you the notes are in the lower range. Its two dots sit around the fourth line, which is the note **F**.', when: 'Used for low instruments: bass guitar, cello, tuba, the left hand on piano.', adv: 'Lines from bottom to top are G-B-D-F-A; spaces are A-C-E-G.', hear: () => seq([43, 47, 50, 53, 57].map(p => ({ p, d: 1, v: 1 })), LN.L.staffs[2].inst, 100) },
-    keysig: { name: 'Key signature', what: L => `The **key signature** is the group of sharps or flats right after the clef. ${KEYSIG[L.key] ? `Here it says <b>${esc(L.key)}</b>, so ${KEYSIG[L.key] < 0 ? 'every B is played as B-flat' : 'every F is played as F-sharp'} unless a sign says otherwise.` : 'This piece is in C major, which has no sharps or flats.'}`, when: 'It tells you the **home note** of the piece and saves writing the same sharp or flat over and over.', adv: 'Flats appear in the order B-E-A-D-G-C-F, sharps F-C-G-D-A-E-B.', hear: () => { const k = G().keyAcc(LN.L.key); const root = { 'C major': 60, 'G major': 67, 'F major': 65, 'D major': 62 }[LN.L.key] || 60; const sc = [0, 2, 4, 5, 7, 9, 11, 12].map(i => ({ p: root + i, d: 0.5, v: 1 })); seq(sc, melInst(), 100); } },
+    treble: { name: 'Treble clef', what: 'The **treble clef** (also called the G clef) sits at the start of the staff and tells you the notes are in the higher range. Its curl wraps around the second line, which is the note **G**.', when: 'Used for higher instruments and voices: melody, flute, violin, trumpet, the right hand on piano.', adv: 'Lines from bottom to top are E-G-B-D-F; spaces spell F-A-C-E.', hear: () => seq([67, 71, 74, 79, 83].map(p => ({ p, d: 1, v: 0.8 })), melInst(), 100) },
+    bass: { name: 'Bass clef', what: 'The **bass clef** (also called the F clef) tells you the notes are in the lower range. Its two dots sit around the fourth line, which is the note **F**.', when: 'Used for low instruments: bass guitar, cello, tuba, the left hand on piano.', adv: 'Lines from bottom to top are G-B-D-F-A; spaces are A-C-E-G.', hear: () => seq([43, 47, 50, 53, 57].map(p => ({ p, d: 1, v: 0.8 })), LN.L.staffs[2].inst, 100) },
+    keysig: { name: 'Key signature', what: L => `The **key signature** is the group of sharps or flats right after the clef. ${KEYSIG[L.key] ? `Here it says <b>${esc(L.key)}</b>, so ${KEYSIG[L.key] < 0 ? 'every B is played as B-flat' : 'every F is played as F-sharp'} unless a sign says otherwise.` : 'This piece is in C major, which has no sharps or flats.'}`, when: 'It tells you the **home note** of the piece and saves writing the same sharp or flat over and over.', adv: 'Flats appear in the order B-E-A-D-G-C-F, sharps F-C-G-D-A-E-B.', hear: () => { const k = G().keyAcc(LN.L.key); const root = { 'C major': 60, 'G major': 67, 'F major': 65, 'D major': 62 }[LN.L.key] || 60; const sc = [0, 2, 4, 5, 7, 9, 11, 12].map(i => ({ p: root + i, d: 0.5, v: 0.8 })); seq(sc, melInst(), 100); } },
     timesig: { name: 'Time signature', what: L => `The **time signature** is the two numbers at the start. The top number (<b>${L.ts}</b>) is how many beats are in each **measure**. The bottom number (4) means a quarter note gets one beat.`, when: L => L.ts === 3 ? '3/4 feels like a waltz: ONE-two-three.' : '4/4 is the most common time in music: ONE-two-three-four. It is also called common time.', adv: 'Every measure must add up to exactly this many beats. Mr. Paul checks that for you.', hear: () => { LN.stop(); const ts = LN.L.ts, spb = 60000 / LN.L.bpm; for (let i = 0; i < ts * 2; i++) LN.timers.push(setTimeout(() => A().click(i % ts === 0), i * spb)); } },
     measure: { name: 'Measure (bar)', what: L => `A **measure** (or **bar**) is the space between two bar lines. In ${L.ts}/4 time, every measure holds ${L.ts} beats.`, when: 'Measures help musicians count and keep their place, like sentences in a paragraph.', adv: 'Bar numbers above the staff help a band find the same spot.', hear: null },
     tempo: { name: 'Tempo marking', what: L => `The **tempo** word tells you how fast to play. <b>${esc(L.tempoWord)}</b> means ${({ Largo: 'very slow and broad', Adagio: 'slow and calm', Andante: 'at a walking pace', Moderato: 'at a medium speed', Allegro: 'fast and cheerful', Presto: 'very fast' })[L.tempoWord]}. The number is **beats per minute (BPM)**.`, when: 'Tempo words are Italian because Italian composers set the rules centuries ago: Largo, Adagio, Andante, Moderato, Allegro, Presto.', adv: 'Turn the tempo dial to hear the same notes as a lullaby or a chase.', hear: () => { const ph = phrase(0, 2); seq(atTempo(ph, 52).concat(gap(0.8), atTempo(ph, 168)), melInst(), 60); setSay('info', 'You heard the same two measures at <b>Largo</b> (very slow), then at <b>Presto</b> (very fast). Same notes, totally different feeling.'); } },
@@ -189,15 +190,15 @@
     repeat: { name: 'Repeat signs', what: 'The thick and thin lines with two dots are **repeat signs**. When you reach the end repeat (dots on the left), go back to the start repeat (dots on the right) and play that part again.', when: 'Composers use repeats to save writing the same music twice. Here, Part A (measures 1 to 4) plays twice.', adv: 'Repeating a part is how songs get verses and choruses: familiar music that listeners can hang on to.', hear: () => { const ph = phrase(0, 2); seq(ph.concat(ph), melInst()); } },
     final: { name: 'Final bar line', what: 'A thin line followed by a thick line is the **final bar line**. It means the piece is over.', when: 'At the very end of every piece of written music.', adv: '', hear: () => seq(phrase(6, 8), melInst()) },
     fermata: { name: 'Fermata', what: 'The **fermata** (the eye-shaped sign) means hold this note longer than its normal length, until it feels right to stop.', when: 'Often on the last note, so the piece ends with a big, satisfying hold.', adv: 'How long to hold is up to the performer or conductor. Mr. Paul holds it about twice as long.', hear: () => { const ph = phrase(7, 8); const held = ph.map(x => Object.assign({}, x, { d: x.d * 2 })); seq(ph.concat(gap(1), held), melInst()); setSay('info', 'First the last note at its normal length, then with the <b>fermata</b>: held about twice as long.'); } },
-    stac: { name: 'Staccato', what: 'A small dot above or below a note is **staccato**: play it short and separated, like a little bounce.', when: 'Use it for playful, bouncy or crisp music.', adv: 'The opposite is **legato**: smooth and connected.', hear: () => { const L = LN.L, m = (LN.sel && LN.sel.m) || 1, notes = (L.staffs[0].m[m] || []).filter(x => x.p != null); const leg = notes.map(x => ({ p: x.p, d: x.d, v: 1 })), st = []; notes.forEach(x => st.push({ p: x.p, d: x.d * 0.4, v: 1 }, { p: null, d: x.d * 0.6 })); seq(leg.concat(gap(1), st), melInst()); setSay('info', 'First <b>legato</b> (smooth), then <b>staccato</b> (short and bouncy).'); } },
-    acc: { name: 'Accent', what: 'The **accent** sign (>) means play this note louder and stronger than the notes around it.', when: 'Use it to make one note pop out, like a punch or a surprise.', adv: '', hear: () => { const ph = phrase(4, 5, 0, true); const plain = ph.map(x => Object.assign({}, x, { v: 0.9 })), acc = ph.map((x, i) => Object.assign({}, x, { v: i === 0 ? 1.6 : 0.85 })); seq(plain.concat(gap(1), acc), melInst()); setSay('info', 'First with no accent, then with the <b>accent</b> on the first note.'); } },
-    tie: { name: 'Tie', what: 'A **tie** is a curved line joining two notes of the same pitch. Play them as one long note: don\'t play the second one again.', when: 'Used to make a note last longer than one note value can show, or to hold a note across a bar line.', adv: 'A curve between two different pitches is a slur, which means play smoothly.', hear: () => { seq([{ p: 72, d: 2, v: 1 }, { p: 72, d: 1, v: 1 }, { p: null, d: 1 }, { p: 72, d: 3, v: 1 }], melInst()); setSay('info', 'First two separate notes, then the same two notes <b>tied</b>: one long sound.'); } },
-    chord: { name: 'Chord symbol', what: c => `The letters above the staff are **chord symbols**. <b>${esc(c)}</b> means play the ${esc(c)} chord: three or more notes played together that fit the melody.`, when: 'Guitar and piano players read chord symbols to play the harmony. Letters alone are major (happy-sounding), "m" means minor (sadder), and "7" adds a spicy extra note.', adv: 'Chords built on the 1st, 4th and 5th notes of the key are the backbone of most songs.', hear: c => { const t = A().chordTones(c) || { root: 0, tones: [0, 4, 7] }; let r = 60 + t.root; if (r > 66) r -= 12; const ts = t.tones.map(pc => { let x = r + ((pc - t.root + 12) % 12); return x; }).sort((a, b) => a - b); seq(ts.map(p => ({ p, d: 0.5, v: 1 })), 'Grand piano', 100); LN.timers.push(setTimeout(() => ts.forEach(p => A().preview(p, 'Grand piano', { dur: 1.6 })), ts.length * 300 + 300)); } },
-    natural: { name: 'Natural sign', what: 'The **natural sign** (♮) cancels a sharp or flat. The note goes back to its plain letter for the rest of the measure.', when: 'Composers use it to add color: a note from outside the key that leans toward the next note.', adv: 'Notes from outside the key are called **chromatic** notes.', hear: () => seq([{ p: 70, d: 1, v: 1 }, { p: 71, d: 1, v: 1 }, { p: 72, d: 2, v: 1 }], melInst(), 90) },
-    sharp: { name: 'Sharp', what: 'A **sharp** (♯) raises a note by a half step: the very next key up on a piano.', when: 'Used when the music needs a note from outside the key, or in the key signature.', adv: '', hear: () => seq([{ p: 65, d: 1, v: 1 }, { p: 66, d: 1, v: 1 }], melInst(), 90) },
-    flat: { name: 'Flat', what: 'A **flat** (♭) lowers a note by a half step: the very next key down on a piano.', when: 'Used when the music needs a note from outside the key, or in the key signature.', adv: '', hear: () => seq([{ p: 71, d: 1, v: 1 }, { p: 70, d: 1, v: 1 }], melInst(), 90) },
-    cresc: { name: 'Crescendo', what: 'The opening wedge (<) is a **crescendo**: get gradually louder.', when: 'Used to build excitement toward a big moment.', adv: 'It can also be written as the word cresc.', hear: () => { const ph = phrase(4, 6, 0, true); const k = ph.length; seq(ph.map((x, i) => Object.assign({}, x, { v: 0.4 + 1.1 * i / Math.max(1, k - 1) })), melInst()); } },
-    decresc: { name: 'Decrescendo', what: 'The closing wedge (>) is a **decrescendo** (also called diminuendo): get gradually softer.', when: 'Used to calm things down or fade toward an ending.', adv: 'It can also be written as decresc. or dim.', hear: () => { const ph = phrase(6, 8, 0, true); const k = ph.length; seq(ph.map((x, i) => Object.assign({}, x, { v: 1.5 - 1.1 * i / Math.max(1, k - 1) })), melInst()); } }
+    stac: { name: 'Staccato', what: 'A small dot above or below a note is **staccato**: play it short and separated, like a little bounce.', when: 'Use it for playful, bouncy or crisp music.', adv: 'The opposite is **legato**: smooth and connected.', hear: () => { const L = LN.L, m = (LN.sel && LN.sel.m) || 1, notes = (L.staffs[0].m[m] || []).filter(x => x.p != null); const leg = notes.map(x => ({ p: x.p, d: x.d, v: 0.8 })), st = []; notes.forEach(x => st.push({ p: x.p, d: x.d * 0.4, v: 0.8 }, { p: null, d: x.d * 0.6 })); seq(leg.concat(gap(1), st), melInst()); setSay('info', 'First <b>legato</b> (smooth), then <b>staccato</b> (short and bouncy).'); } },
+    acc: { name: 'Accent', what: 'The **accent** sign (>) means play this note louder and stronger than the notes around it.', when: 'Use it to make one note pop out, like a punch or a surprise.', adv: '', hear: () => { const ph = phrase(4, 5, 0, true); const plain = ph.map(x => Object.assign({}, x, { v: 0.7 })), acc = ph.map((x, i) => Object.assign({}, x, { v: i === 0 ? 1.05 : 0.65 })); seq(plain.concat(gap(1), acc), melInst()); setSay('info', 'First with no accent, then with the <b>accent</b> on the first note.'); } },
+    tie: { name: 'Tie', what: 'A **tie** is a curved line joining two notes of the same pitch. Play them as one long note: don\'t play the second one again.', when: 'Used to make a note last longer than one note value can show, or to hold a note across a bar line.', adv: 'A curve between two different pitches is a slur, which means play smoothly.', hear: () => { seq([{ p: 72, d: 2, v: 0.8 }, { p: 72, d: 1, v: 0.8 }, { p: null, d: 1 }, { p: 72, d: 3, v: 0.8 }], melInst()); setSay('info', 'First two separate notes, then the same two notes <b>tied</b>: one long sound.'); } },
+    chord: { name: 'Chord symbol', what: c => `The letters above the staff are **chord symbols**. <b>${esc(c)}</b> means play the ${esc(c)} chord: three or more notes played together that fit the melody.`, when: 'Guitar and piano players read chord symbols to play the harmony. Letters alone are major (happy-sounding), "m" means minor (sadder), and "7" adds a spicy extra note.', adv: 'Chords built on the 1st, 4th and 5th notes of the key are the backbone of most songs.', hear: c => { const t = A().chordTones(c) || { root: 0, tones: [0, 4, 7] }; let r = 60 + t.root; if (r > 66) r -= 12; const ts = t.tones.map(pc => { let x = r + ((pc - t.root + 12) % 12); return x; }).sort((a, b) => a - b); seq(ts.map(p => ({ p, d: 0.5, v: 0.8 })), 'Grand piano', 100); LN.timers.push(setTimeout(() => ts.forEach(p => A().preview(p, 'Grand piano', { dur: 1.6 })), ts.length * 300 + 300)); } },
+    natural: { name: 'Natural sign', what: 'The **natural sign** (♮) cancels a sharp or flat. The note goes back to its plain letter for the rest of the measure.', when: 'Composers use it to add color: a note from outside the key that leans toward the next note.', adv: 'Notes from outside the key are called **chromatic** notes.', hear: () => seq([{ p: 70, d: 1, v: 0.8 }, { p: 71, d: 1, v: 0.8 }, { p: 72, d: 2, v: 0.8 }], melInst(), 90) },
+    sharp: { name: 'Sharp', what: 'A **sharp** (♯) raises a note by a half step: the very next key up on a piano.', when: 'Used when the music needs a note from outside the key, or in the key signature.', adv: '', hear: () => seq([{ p: 65, d: 1, v: 0.8 }, { p: 66, d: 1, v: 0.8 }], melInst(), 90) },
+    flat: { name: 'Flat', what: 'A **flat** (♭) lowers a note by a half step: the very next key down on a piano.', when: 'Used when the music needs a note from outside the key, or in the key signature.', adv: '', hear: () => seq([{ p: 71, d: 1, v: 0.8 }, { p: 70, d: 1, v: 0.8 }], melInst(), 90) },
+    cresc: { name: 'Crescendo', what: 'The opening wedge (<) is a **crescendo**: get gradually louder.', when: 'Used to build excitement toward a big moment.', adv: 'It can also be written as the word cresc.', hear: () => { const ph = phrase(4, 6, 0, true); const k = ph.length; seq(ph.map((x, i) => Object.assign({}, x, { v: 0.3 + 0.72 * i / Math.max(1, k - 1) })), melInst()); } },
+    decresc: { name: 'Decrescendo', what: 'The closing wedge (>) is a **decrescendo** (also called diminuendo): get gradually softer.', when: 'Used to calm things down or fade toward an ending.', adv: 'It can also be written as decresc. or dim.', hear: () => { const ph = phrase(6, 8, 0, true); const k = ph.length; seq(ph.map((x, i) => Object.assign({}, x, { v: 1.02 - 0.72 * i / Math.max(1, k - 1) })), melInst()); } }
   };
   const DYN_T = { pp: ['pianissimo', 'very soft'], p: ['piano', 'soft'], mp: ['mezzo-piano', 'medium soft'], mf: ['mezzo-forte', 'medium loud'], f: ['forte', 'loud'], ff: ['fortissimo', 'very loud'] };
   function dynTerm(v) {
@@ -208,7 +209,7 @@
     const nm = rest ? REST_NAME[d] : LEN_NAME[d], beats = d === 1 ? '1 beat' : d + ' beats';
     const what = rest ? `A **${nm}** is a silence that lasts ${beats}. Rests are just as important as notes: they let the music breathe.`
       : ({ 4: 'A **whole note** is an open oval with no stem. It lasts 4 beats.', 3: 'A **dotted half note** is a half note with a dot. The dot adds half its value: 2 + 1 = 3 beats.', 2: 'A **half note** is an open oval with a stem. It lasts 2 beats.', 1.5: 'A **dotted quarter note** lasts 1½ beats: the dot adds half a beat.', 1: 'A **quarter note** is a filled-in oval with a stem. It lasts 1 beat.', 0.5: 'An **eighth note** has a flag on its stem. It lasts half a beat, so two fit in one beat.' })[d];
-    return { name: nm[0].toUpperCase() + nm.slice(1), what, when: rest ? 'Used for a breath, a pause before a big moment, or to make rhythms more interesting.' : 'Longer notes feel calm and strong; shorter notes feel busy and quick.', adv: 'Every measure must add up to the top number of the time signature.', hear: () => { const bpm = LN.L.bpm, p = 72; const cnt = { 4: 1, 3: 1, 2: 2, 1.5: 2, 1: 4, 0.5: 8 }[d]; let notes = []; for (let i = 0; i < cnt; i++) notes.push(rest ? { p: null, d } : { p, d, v: 1 }); if (d === 1.5) notes = [{ p, d: 1.5, v: 1 }, { p: 74, d: 0.5, v: 1 }, { p, d: 1.5, v: 1 }, { p: 74, d: 0.5, v: 1 }]; if (d === 3) notes.push({ p: 74, d: 1, v: 1 }); if (rest) notes = [{ p, d: 1, v: 1 }, { p: null, d }, { p, d: 1, v: 1 }]; LN.stop(); const spb = 60000 / bpm; let tot = notes.reduce((a, x) => a + x.d, 0); for (let i = 0; i < Math.ceil(tot); i++) LN.timers.push(setTimeout(() => A().click(i === 0), i * spb)); A().previewSequence(notes, melInst(), bpm); } };
+    return { name: nm[0].toUpperCase() + nm.slice(1), what, when: rest ? 'Used for a breath, a pause before a big moment, or to make rhythms more interesting.' : 'Longer notes feel calm and strong; shorter notes feel busy and quick.', adv: 'Every measure must add up to the top number of the time signature.', hear: () => { const bpm = LN.L.bpm, p = 72; const cnt = { 4: 1, 3: 1, 2: 2, 1.5: 2, 1: 4, 0.5: 8 }[d]; let notes = []; for (let i = 0; i < cnt; i++) notes.push(rest ? { p: null, d } : { p, d, v: 0.8 }); if (d === 1.5) notes = [{ p, d: 1.5, v: 0.8 }, { p: 74, d: 0.5, v: 0.8 }, { p, d: 1.5, v: 0.8 }, { p: 74, d: 0.5, v: 0.8 }]; if (d === 3) notes.push({ p: 74, d: 1, v: 0.8 }); if (rest) notes = [{ p, d: 1, v: 0.8 }, { p: null, d }, { p, d: 1, v: 0.8 }]; LN.stop(); const spb = 60000 / bpm; let tot = notes.reduce((a, x) => a + x.d, 0); for (let i = 0; i < Math.ceil(tot); i++) LN.timers.push(setTimeout(() => A().click(i === 0), i * spb)); A().previewSequence(notes, melInst(), bpm); } };
   }
   function termFor(k) {
     if (k.startsWith('dyn:')) return dynTerm(k.slice(4));
@@ -230,6 +231,7 @@
   const val = (x, L) => typeof x === 'function' ? x(L) : x;
   function cardHtml() {
     const L = LN.L;
+    if (LN.rw) return rwHtml();
     if (LN.sel) return editHtml();
     if (!LN.card) return `<div class="lncard empty"><b>Tap anything on the music</b> (a clef, a note, a dynamic like <i>p</i>, a dot, a wedge, a chord letter) and Mr. Paul explains it here, with a ▶ Hear it button. Tap a note to change it.</div>`;
     const t = termFor(LN.card.k); if (!t) return '';
@@ -253,6 +255,7 @@
         <button class="btn" onclick="MS.learn.edit('add')">＋ Add a note after</button><button class="btn" onclick="MS.learn.edit('del')">🗑 Remove</button>
         ${isRest ? '' : `<button class="btn ${x.art === 'stac' ? 'primary' : ''}" onclick="MS.learn.edit('stac')">• Staccato</button><button class="btn ${x.art === 'acc' ? 'primary' : ''}" onclick="MS.learn.edit('acc')">&gt; Accent</button><button class="btn ${x.tie ? 'primary' : ''}" onclick="MS.learn.edit('tie')">⁀ Tie</button>`}</div>
       <div class="label" style="margin-top:8px">Note length</div><div class="lntools">${lens}</div>
+      ${sel.s === 0 ? `<div class="row" style="gap:8px;margin-top:8px"><button class="btn sm" onclick="MS.learn.rewrite(${sel.m})">✨ Rewrite this measure</button><span class="tiny muted">Mr. Paul writes 3 choices for measure ${sel.m + 1}</span></div>` : ''}
       ${LN.before ? `<div class="row" style="gap:8px;margin-top:8px"><button class="btn sm" onclick="MS.learn.ba('before')">▶ Before</button><button class="btn sm" onclick="MS.learn.ba('after')">▶ After</button><span class="tiny muted">Hear your last change</span></div>` : ''}
       <div class="tiny muted" style="margin-top:6px">Tip: the ▲ ▼ arrow keys move the note up and down.</div></div>`;
   }
@@ -268,7 +271,7 @@
     else if (op === 'stac') x.art = x.art === 'stac' ? '' : 'stac';
     else if (op === 'acc') x.art = x.art === 'acc' ? '' : 'acc';
     else if (op === 'tie') x.tie = !x.tie;
-    LN.before = before; LN.beforeAt = { s: sel.s, m: sel.m };
+    LN.before = before; LN.beforeAt = { s: sel.s, m: sel.m }; LN.dirty++; LN.savedAs = 0;
     const msg = explain(op, old, noteAt(sel) || old, L);
     LN.log.push(`Measure ${sel.m + 1} (${st.name}): ${msg.replace(/<[^>]+>/g, '')}`); if (LN.log.length > 30) LN.log.shift();
     const prob = check(sel.s, sel.m);
@@ -343,7 +346,7 @@
   function draw(width) {
     const L = LN.L, ts = L.ts, ink = '#141414', line = '#2a2a2a', paper = '#fbfaf6';
     const ksN = Math.abs(KEYSIG[L.key] || 0), headFirst = Math.max(116, 14 + 34 + ksN * 11 + 30), headRest = Math.max(116, 14 + 34 + ksN * 11 + 6);
-    const mpl = width >= 860 ? 4 : width >= 520 ? 2 : 1, lines = 8 / mpl, sysH = 390, H = lines * sysH + 10;
+    const mpl = width >= 700 ? 4 : width >= 480 ? 2 : 1, lines = 8 / mpl, sysH = 390, H = lines * sysH + 10;
     const bad = badMeasures(), out = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${H}" width="100%" height="${H}" style="display:block;background:${paper};border-radius:10px;touch-action:manipulation" role="img" aria-label="Music: ${esc(L.title)}">`];
     out.push(`<rect id="lnPh" x="0" y="0" width="0" height="0" fill="rgba(242,179,61,.22)" style="display:none"/>`);
     const heads = L.staffs.map(() => []), cols = []; LN._X = {};
@@ -371,7 +374,10 @@
           else out.push(`<line x1="${xr}" x2="${xr}" y1="${y0}" y2="${y0 + 4 * SP}" stroke="${line}" stroke-width="1.2"/>`);
           if (L.marks.repeatA && m === 0) out.push(`<rect x="${mx + 1}" y="${y0}" width="4" height="${4 * SP}" fill="${ink}"/><line x1="${mx + 8}" x2="${mx + 8}" y1="${y0}" y2="${y0 + 4 * SP}" stroke="${line}" stroke-width="1.2"/><circle cx="${mx + 14}" cy="${y0 + 1.5 * SP}" r="2.3" fill="${ink}"/><circle cx="${mx + 14}" cy="${y0 + 2.5 * SP}" r="2.3" fill="${ink}"/>`, hit('repeat', mx - 1, y0 - 4, 19, 4 * SP + 8, 'Repeat sign'));
           // notes
-          const padL = (L.marks.repeatA && m === 0) ? 26 : 16, X = bt => mx + padL + (bt / tot) * (mw - padL - 18);
+          const padL = (L.marks.repeatA && m === 0) ? 26 : 16, avail = mw - padL - 18;
+          // printed-music spacing: longer notes get more room, short notes never collide
+          const ons = []; { let b0 = 0, acc = 0; notes.forEach(x => { ons.push({ b: b0, d: x.d, w: 14 + 26 * Math.pow(x.d, 0.6) }); b0 += x.d; }); const W = ons.reduce((q, o) => q + o.w, 0) || 1; ons.forEach(o => { o.x = mx + padL + acc / W * avail; acc += o.w; o.x2 = mx + padL + acc / W * avail; }); }
+          const X = bt => { if (!ons.length) return mx + padL + (bt / ts) * avail; const o = ons.find(q => bt >= q.b - 1e-6 && bt < q.b + q.d - 1e-6); if (o) return o.x + (bt - o.b) / o.d * (o.x2 - o.x); return bt <= 0 ? ons[0].x : ons[ons.length - 1].x2 - 8; };
           let bt = 0; const accState = {}, ka = G().keyAcc(L.key), mid = bottom + 4;
           notes.forEach((x, i) => {
             const px = X(bt), selNow = LN.sel && LN.sel.s === si && LN.sel.m === m && LN.sel.i === i;
@@ -422,10 +428,10 @@
 
   // ---------- instruments, styles, tempo ----------
   const INST_LIST = () => Object.keys(A().INST);
-  LN.inst = function (si, v) { LN.L.staffs[si].inst = v; LN.log.push(`${LN.L.staffs[si].name} instrument → ${v}`); A().preview(si === 2 ? 48 : 67, v, { dur: 0.6 }); setSay('info', `The ${LN.L.staffs[si].name.toLowerCase()} is now played by <b>${esc(v)}</b>. Tap <b>▶ Solo</b> to hear it alone, then <b>▶ Whole song</b> to hear how it fits.`); paint(); };
+  LN.inst = function (si, v) { LN.L.staffs[si].inst = v; LN.dirty++; LN.savedAs = 0; LN.log.push(`${LN.L.staffs[si].name} instrument → ${v}`); A().preview(si === 2 ? 48 : 67, v, { dur: 0.6 }); setSay('info', `The ${LN.L.staffs[si].name.toLowerCase()} is now played by <b>${esc(v)}</b>. Tap <b>▶ Solo</b> to hear it alone, then <b>▶ Whole song</b> to hear how it fits.`); paint(); };
   LN.solo = id => LN.play({ only: id });
   LN.style = function (name) {
-    const L = LN.L; LN.styleBefore = clone(L);
+    const L = LN.L; LN.styleBefore = clone(L); LN.dirty++; LN.savedAs = 0;
     if (name === 'Original') { const o = LN.orig; L.staffs.forEach((st, i) => { st.inst = o.staffs[i].inst; if (st.role === 'bass') st.m = clone(o.staffs[i].m); }); L.cfg = null; L.style = null; L.bpm = o.bpm; L.tempoWord = o.tempoWord; setSay('info', 'Back to Mr. Paul\'s original arrangement.'); paint(); LN.play({ onlyA: true }); return; }
     const s = build(L, { noHold: true }); MS.applyStyle(s, LSTYLES[name], null);
     L.cfg = { drums: clone(s.drums), chordPart: clone(s.chordPart), perc: clone(s.perc), layers: clone(s.layers || []) };
@@ -440,7 +446,7 @@
   LN.tempo = function (v, done) {
     const L = LN.L; L.bpm = +v; const w = wordFor(L.bpm)[0], changed = w !== L.tempoWord; L.tempoWord = w;
     const lab = document.getElementById('lnTempoLbl'); if (lab) lab.innerHTML = `<b>${esc(w)}</b> · ${Math.round(L.bpm)} BPM`;
-    if (done) { LN.log.push(`Tempo → ${w} (${Math.round(L.bpm)} BPM)`); setSay('info', `Tempo: <b>${esc(w)}</b>, ${Math.round(L.bpm)} beats per minute. ${({ Largo: 'Very slow and broad, like a lullaby.', Adagio: 'Slow and calm.', Andante: 'A walking pace.', Moderato: 'A comfortable medium speed.', Allegro: 'Fast and cheerful.', Presto: 'Very fast, like a chase!' })[w]} Same notes, new feeling. Press <b>▶ Play</b>.`); paint(); }
+    if (done) { LN.dirty++; LN.savedAs = 0; LN.log.push(`Tempo → ${w} (${Math.round(L.bpm)} BPM)`); setSay('info', `Tempo: <b>${esc(w)}</b>, ${Math.round(L.bpm)} beats per minute. ${({ Largo: 'Very slow and broad, like a lullaby.', Adagio: 'Slow and calm.', Andante: 'A walking pace.', Moderato: 'A comfortable medium speed.', Allegro: 'Fast and cheerful.', Presto: 'Very fast, like a chase!' })[w]} Same notes, new feeling. Press <b>▶ Play</b>.`); paint(); }
   };
 
   // ---------- compose, tips, ask ----------
@@ -450,18 +456,26 @@
     LN.busy = true; LN.stop(); setSay('info', `<span class="lnhg"></span> Mr. Paul is composing a <b>${esc(LN.mood.toLowerCase())}</b> tune in ${LN.tsPick}/4. About 15 to 30 seconds…`); paint();
     try {
       const j = await MS.api({ part: 'compose', mood: LN.mood, level: S.level, ts: LN.tsPick });
-      LN.L = fromComposed(j); LN.orig = clone(LN.L); LN.versions = []; LN.sel = null; LN.card = null; LN.before = null; LN.tips = []; LN.log = [];
+      LN.L = fromComposed(j); LN.orig = clone(LN.L); LN.versions = []; LN.sel = null; LN.card = null; LN.before = null; LN.tips = []; LN.log = []; LN.dirty = 0; LN.savedAs = 0; LN.rw = null;
       const bad = Object.keys(badMeasures());
       setSay(bad.length ? 'warn' : 'info', `Here's <b>"${esc(LN.L.title)}"</b>. ${esc(LN.L.explain || '')} ${bad.length ? `<br>Oops: I put the wrong number of beats in ${bad.length} measure${bad.length > 1 ? 's' : ''} (shown in red). Can you fix ${bad.length > 1 ? 'them' : 'it'}? Tap a note in the red measure and change its length, or tap <b>Fix them for me</b>.` : 'Press <b>▶ Play</b>, then tap any symbol to learn it.'}`, bad.length ? [['Fix them for me', () => { bad.forEach(k => { const [s, m] = k.split(',').map(Number); fixMeasure(s, m); }); }]] : []);
     } catch (e) { setSay('warn', esc(e.message || 'Mr. Paul could not compose right now.') + ' You can keep exploring this tune.'); }
     LN.busy = false; paint();
   };
-  LN.starter = function () { LN.stop(); LN.L = starter(); LN.orig = clone(LN.L); LN.versions = []; LN.sel = null; LN.card = null; LN.before = null; LN.log = []; setSay('info', `Back to my starter tune, <b>"${esc(LN.L.title)}"</b>.`); paint(); };
-  LN.restartTune = function () { LN.stop(); LN.L = clone(LN.orig); LN.sel = null; LN.card = null; LN.before = null; setSay('info', 'Restarted: the tune is back to how Mr. Paul first wrote it. Your saved versions are still here.'); paint(); };
+  LN.starter = function () { LN.stop(); LN.L = starter(); LN.orig = clone(LN.L); LN.versions = []; LN.sel = null; LN.card = null; LN.before = null; LN.log = []; LN.dirty = 0; LN.savedAs = 0; LN.rw = null; LN.tips = []; setSay('info', `Back to my starter tune, <b>"${esc(LN.L.title)}"</b>.`); paint(); };
+  LN.clearEdits = async function () {
+    if (LN.dirty) {
+      const v = await MS.ask('Clear your edits?', 'This puts the tune back the way Mr. Paul wrote it. Your saved versions are not touched. Save your changes as a version first?', [['Save them, then clear', 'save', 'primary'], ['Clear without saving', 'clear', 'danger'], ['Cancel', null, '']]);
+      if (!v) return; if (v === 'save') LN.save(true);
+    }
+    LN.stop(); LN.L = clone(LN.orig); LN.sel = null; LN.card = null; LN.before = null; LN.rw = null; LN.dirty = 0; LN.savedAs = 0;
+    setSay('info', 'Your edits are cleared. The tune is back the way Mr. Paul wrote it, so you can experiment again. Your saved versions are still below.'); paint();
+  };
+  LN.hearOrig = () => LN.play({ L: LN.orig });
   function summaryOf(L) {
     return { title: L.title, key: L.key, ts: L.ts + '/4', tempo: L.tempoWord + ' ' + Math.round(L.bpm) + ' BPM', style: L.style || 'Mr. Paul\'s original', chords: L.chords.join(' | '),
       instruments: L.staffs.map(s => s.name + ': ' + s.inst).join(', '),
-      melody: L.staffs[0].m.map((m, i) => (i + 1) + ': ' + m.map(x => (x.p == null ? 'rest' : nameOf(x.p, L.key)) + '(' + x.d + (x.art ? ',' + x.art : '') + ')').join(' ')).join(' / '),
+      staffs: L.staffs.map(st => ({ staff: st.id, name: st.name, measures: st.m.map((m, i) => 'm' + (i + 1) + ': ' + m.map((x, k) => (k + 1) + '.' + (x.p == null ? 'rest' : nameOf(x.p, L.key)) + '(' + x.d + (x.art ? ',' + x.art : '') + (x.tie ? ',tie' : '') + ')').join(' ')).join(' / ') })),
       marks: { dynamics: (L.marks.dyn || []).map(d => 'm' + (d.m + 1) + ':' + d.v).join(' '), hairpins: (L.marks.hair || []).map(h => h.t + ' m' + (h.m + 1) + '-m' + (h.tm + 1)).join(' '), rit: 'm' + ((L.marks.rit || 6) + 1) },
       wrongMeasures: Object.keys(badMeasures()) };
   }
@@ -470,6 +484,60 @@
     try { const j = await MS.api({ part: 'learnTips', level: S.level, song: summaryOf(LN.L) }); LN.tips = j.ideas || []; } catch (e) { LN.tips = [{ label: e.message || 'Mr. Paul is busy. Try again in a moment.', why: '' }]; }
     paint();
   };
+  LN.doIdea = function (k) {
+    const t = LN.tips[k], a = t && t.action; if (!a) return;
+    const L = LN.L, before = clone(L), si = Math.max(0, L.staffs.findIndex(x => x.id === (a.staff || 'mel'))), m = (a.m || 1) - 1;
+    if (a.type === 'style') return LN.style(a.value);
+    if (a.type === 'tempo') { LN.tempo(bpmFor(a.value), true); return LN.play({ onlyA: true }); }
+    if (a.type === 'inst') return LN.inst(si, a.value);
+    const meas = L.staffs[si].m[m]; if (!meas) return setSay('info', 'That idea points to a measure that is not there anymore. Ask for 3 new ideas.');
+    const targets = a.i ? [meas[a.i - 1]].filter(Boolean) : meas.filter(x => x.p != null);
+    if (!targets.length) return setSay('info', 'That note is not there anymore. Ask for 3 new ideas.');
+    targets.forEach(x => { if (a.type === 'art' && x.p != null) x.art = a.value === 'none' ? '' : a.value; if (a.type === 'len') x.d = a.value; if (a.type === 'pitch' && x.p != null) x.p = a.value; });
+    LN.before = before; LN.beforeAt = { s: si, m }; LN.dirty++; LN.savedAs = 0; LN.log.push('Mr. Paul\'s idea: ' + t.label);
+    const prob = check(si, m);
+    if (prob) setSay('warn', `Done: ${fmt(t.label)}. ` + prob.html, [['Fix it for me', () => fixMeasure(si, m)], ['▶ After', () => LN.ba('after')]]);
+    else setSay('info', `Done: <b>${fmt(t.label)}</b>. ${fmt(t.why || '')} Tap <b>▶ Before</b> and <b>▶ After</b> to hear the difference.`, [['▶ Before', () => LN.ba('before')], ['▶ After', () => LN.ba('after')], ['Undo', () => { LN.L = LN.before; LN.before = null; LN.dirty = Math.max(0, LN.dirty - 1); setSay('info', 'Undone.'); paint(); }]]);
+    paint();
+  };
+  function quickTips() {
+    const L = LN.L, out = [], bad = Object.keys(badMeasures());
+    if (bad.length) { const [s0, m0] = bad[0].split(',').map(Number); out.push({ label: `Fix measure ${m0 + 1} (${L.staffs[s0].name.toLowerCase()})`, why: 'It has the wrong number of beats.', go: () => fixMeasure(s0, m0) }); }
+    if (!L.style) out.push({ label: 'Hear it as Jazz', why: 'Same melody, swing rhythm and a walking bass.', go: () => LN.style('Jazz') });
+    else if (L.style !== 'Reggae') out.push({ label: 'Hear it as Reggae', why: 'Listen for the off-beat chop on beats 2 and 4.', go: () => LN.style('Reggae') });
+    out.push(L.bpm < 116 ? { label: 'Speed it up to Allegro', why: 'Same notes, faster and brighter.', go: () => { LN.tempo(128, true); LN.play({ onlyA: true }); } } : { label: 'Slow it down to Andante', why: 'Same notes at a walking pace.', go: () => { LN.tempo(84, true); LN.play({ onlyA: true }); } });
+    out.push({ label: 'Hear the bass by itself', why: 'The bass is the floor the whole song stands on.', go: () => LN.solo('bas') });
+    if (L.staffs[0].inst !== 'Flute') out.push({ label: 'Give the melody to a flute', why: 'A new tone color changes the mood.', go: () => LN.inst(0, 'Flute') });
+    return out.slice(0, 3);
+  }
+  LN.quick = k => { const q = quickTips()[k]; if (q) q.go(); };
+
+  // ---------- rewrite one measure of the melody (Mr. Paul offers 3 choices) ----------
+  LN.rewrite = async function (m) {
+    const L = LN.L, st = L.staffs[0];
+    const toN = arr => arr.map(x => (x.p == null ? 'rest' : nameOf(x.p, L.key)) + ':' + x.d);
+    LN.rw = { m, loading: true, options: [] }; LN.sel = null; paint();
+    try {
+      const j = await MS.api({ part: 'fillMeasure', key: L.key, ts: L.ts, chord: L.chords[m] || '', level: S.level, prev: m > 0 ? toN(st.m[m - 1]) : [], next: m < 7 ? toN(st.m[m + 1]) : [] });
+      LN.rw = { m, options: (j.options || []).map(o => ({ label: o.label, why: o.why, notes: o.notes.map(x => n(x.p, x.d)) })) };
+      if (!LN.rw.options.length) LN.rw.err = 'Mr. Paul could not write that one. Try again.';
+    } catch (e) { LN.rw = { m, options: [], err: e.message || 'Mr. Paul is busy. Try again.' }; }
+    paint();
+  };
+  LN.rwHear = k => { const L = LN.L, r = LN.rw, o = r.options[k]; if (!o) return; const tmp = clone(L); tmp.staffs[0].m[r.m] = clone(o.notes); seq(flat(tmp, tmp.staffs[0], Math.max(0, r.m - 1), Math.min(8, r.m + 2)), L.staffs[0].inst, L.bpm); };
+  LN.rwUse = k => {
+    const L = LN.L, r = LN.rw, o = r.options[k]; if (!o) return;
+    LN.before = clone(L); LN.beforeAt = { s: 0, m: r.m }; L.staffs[0].m[r.m] = clone(o.notes); LN.dirty++; LN.savedAs = 0; LN.log.push(`Rewrote measure ${r.m + 1} (${o.label})`);
+    setSay('info', `Measure ${r.m + 1} now uses the <b>${esc(o.label)}</b> option. ${fmt(o.why || '')}`, [['▶ Before', () => LN.ba('before')], ['▶ After', () => LN.ba('after')], ['Undo', () => { LN.L = LN.before; LN.before = null; LN.dirty = Math.max(0, LN.dirty - 1); setSay('info', 'Undone.'); paint(); }]]);
+    LN.rw = null; paint();
+  };
+  LN.rwClose = () => { LN.rw = null; paint(); };
+  function rwHtml() {
+    const r = LN.rw; if (!r) return '';
+    return `<div class="lncard edit"><div class="row" style="justify-content:space-between;gap:8px"><h3 style="margin:0">✨ Rewrite measure ${r.m + 1}</h3><button class="btn sm ghost" onclick="MS.learn.rwClose()">✕ Close</button></div>
+      ${r.loading ? '<p class="small"><span class="lnhg"></span> Mr. Paul is writing 3 choices for this measure…</p>' : r.err ? `<p class="small">${esc(r.err)}</p>` : `<p class="small muted" style="margin:4px 0">Hear each one in place, then keep your favorite. Undo is always there.</p>` + r.options.map((o, k) => `<div class="lnopt"><div style="flex:1;min-width:0"><b>${esc(o.label)}</b>${o.why ? `<div class="small" style="color:#ddd8cc">${fmt(o.why)}</div>` : ''}</div><button class="btn sm" onclick="MS.learn.rwHear(${k})">▶ Hear</button><button class="btn sm primary" onclick="MS.learn.rwUse(${k})">Use this</button></div>`).join('')}</div>`;
+  }
+
   LN.ask = async function () {
     const ta = document.getElementById('lnAsk'); const q = ta && ta.value.trim(); if (!q) return; ta.value = '';
     const ctx = LN.card ? (termFor(LN.card.k) || {}).name : LN.sel ? 'a note in measure ' + (LN.sel.m + 1) : '';
@@ -480,12 +548,13 @@
 
   // ---------- versions → Control Room ----------
   const labelOf = L => `${L.style || 'Original'}, ${L.tempoWord}, ${L.staffs[0].inst} melody`;
-  LN.save = function () {
+  LN.save = function (quiet) {
     if (LN.versions.length >= 6) { setSay('info', 'You have 6 saved versions, the most for one visit. Use one in the Control Room, or play them to compare.'); paint(); return; }
-    LN.versions.push({ L: clone(LN.L), label: labelOf(LN.L) }); setSay('info', `Saved as <b>version ${LN.versions.length}</b>: ${esc(labelOf(LN.L))}. Keep changing things and save more, up to 6.`); paint();
+    LN.versions.push({ L: clone(LN.L), label: labelOf(LN.L) + (LN.dirty ? `, ${LN.dirty} change${LN.dirty > 1 ? 's' : ''}` : '') }); LN.savedAs = LN.versions.length; LN.dirty = 0;
+    if (!quiet) { setSay('info', `Saved as <b>version ${LN.versions.length}</b>: ${esc(labelOf(LN.L))}. Keep experimenting and save more, up to 6. Tap <b>↺ Clear my edits</b> anytime to start again from Mr. Paul's tune.`); paint(); }
   };
   LN.playV = i => LN.play({ L: LN.versions[i].L, onlyA: false });
-  LN.loadV = i => { LN.stop(); LN.L = clone(LN.versions[i].L); LN.sel = null; LN.card = null; setSay('info', `Version ${i + 1} is back on the music stand. Change it some more or take it to the Control Room.`); paint(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  LN.loadV = i => { LN.stop(); LN.L = clone(LN.versions[i].L); LN.sel = null; LN.card = null; LN.dirty = 0; LN.savedAs = i + 1; setSay('info', `Version ${i + 1} is back on the music stand. Change it some more or take it to the Control Room.`); paint(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
   LN.useV = async function (i) {
     const L = i == null ? LN.L : LN.versions[i].L;
     if (Object.keys(badMeasures()).length && i == null && !(await MS.ask('Some measures are red', 'A few measures have the wrong number of beats, so parts may not line up. Take it anyway?', [['Take it anyway', true, 'primary'], ['Let me fix them', null, '']]))) return;
@@ -515,16 +584,29 @@
   MS.screens.learn = {
     html() {
       ensure(); const L = LN.L, styles = ['Original'].concat(Object.keys(LSTYLES));
+      const status = LN.savedAs && !LN.dirty ? `✔ Saved as version ${LN.savedAs}` : LN.dirty ? `You've made ${LN.dirty} change${LN.dirty > 1 ? 's' : ''} · not saved yet` : `This is Mr. Paul's tune, just as he wrote it`;
+      const qt = quickTips();
       return `<div class="row small muted" style="margin-bottom:10px"><a href="#" onclick="MS.go('home');return false">Home</a><span>›</span><span style="color:var(--ink)">Learn mode</span></div>
       <div class="card col lnhead"><div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap"><div><h1 style="font-size:28px;margin:0">🎓 Learn mode: music class</h1><div class="small muted">${esc(L.by || '')}: <b style="color:var(--ink)">"${esc(L.title)}"</b> · ${esc(L.key)} · ${L.ts}/4 · ${esc(L.tempoWord)}${L.style ? ' · ' + esc(L.style) : ''}</div></div>
         <div class="row" style="gap:6px;flex-wrap:wrap"><label class="small muted">Mood <select class="lnsel" onchange="MS.learn.setMood(this.value)">${['Happy', 'Calm', 'Playful', 'Heroic', 'Dreamy', 'Spooky'].map(m => `<option ${m === LN.mood ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
         <label class="small muted">Time <select class="lnsel" onchange="MS.learn.setTs(this.value)"><option value="4" ${LN.tsPick === 4 ? 'selected' : ''}>4/4</option><option value="3" ${LN.tsPick === 3 ? 'selected' : ''}>3/4 (waltz)</option></select></label>
         <button class="btn primary" onclick="MS.learn.compose()" ${LN.busy ? 'disabled' : ''}>🎼 Mr. Paul, compose a new tune</button><button class="btn sm" onclick="MS.learn.starter()">Starter tune</button></div></div></div>
-      ${sayHtml()}
-      <div class="card col lnscore"><div class="row lntrans" style="gap:8px;flex-wrap:wrap"><button class="btn primary" onclick="MS.learn.play()">▶ Play whole song</button><button class="btn" id="lnPause" onclick="MS.learn.pause()">⏸ Pause</button><button class="btn" onclick="MS.learn.stop()">■ Stop</button><button class="btn" onclick="MS.learn.restartTune()" title="Put the tune back the way Mr. Paul wrote it">↻ Restart</button>
-        <div class="lntempo"><span class="small muted">Tempo</span><input type="range" min="40" max="200" value="${Math.round(L.bpm)}" oninput="MS.learn.tempo(this.value)" onchange="MS.learn.tempo(this.value,true)" aria-label="Tempo dial"><span id="lnTempoLbl" class="small"><b>${esc(L.tempoWord)}</b> · ${Math.round(L.bpm)} BPM</span></div></div>
-        <div id="lnScore" class="lnstage"></div>
-        ${cardHtml()}</div>
+      <div class="lnmain">
+        <div class="lnleft card col lnscore">
+          <div class="row lntrans" style="gap:8px;flex-wrap:wrap"><button class="btn primary" onclick="MS.learn.play()">▶ Play whole song</button><button class="btn" id="lnPause" onclick="MS.learn.pause()">⏸ Pause</button><button class="btn" onclick="MS.learn.stop()">■ Stop</button>
+            <div class="lntempo"><span class="small muted">Tempo</span><input type="range" min="40" max="200" value="${Math.round(L.bpm)}" oninput="MS.learn.tempo(this.value)" onchange="MS.learn.tempo(this.value,true)" aria-label="Tempo dial"><span id="lnTempoLbl" class="small"><b>${esc(L.tempoWord)}</b> · ${Math.round(L.bpm)} BPM</span></div></div>
+          <div class="lnstatus ${LN.dirty ? 'dirty' : ''}"><span>${status}</span><span class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" onclick="MS.learn.save()">💾 Save my changes</button><button class="btn sm" onclick="MS.learn.clearEdits()">↺ Clear my edits</button><button class="btn sm" onclick="MS.learn.hearOrig()">▶ Hear the original</button></span></div>
+          <div id="lnScore" class="lnstage"></div>
+        </div>
+        <div class="lnright">
+          ${sayHtml()}
+          ${cardHtml()}
+          <div class="card col lntry"><div class="row" style="justify-content:space-between"><div class="label">💡 Try this</div><button class="btn sm" onclick="MS.learn.ideas()">${LN.tips.length ? '3 new ideas' : "Mr. Paul's 3 ideas"}</button></div>
+            ${LN.tips.length ? (LN.tips[0].loading ? '<div class="small muted"><span class="lnhg"></span> Mr. Paul is looking at your tune…</div>' : LN.tips.map((t, i) => `<div class="lntip"><b>${i + 1}. ${fmt(t.label)}</b>${t.why ? `<div class="small" style="color:#ddd8cc">${fmt(t.why)}</div>` : ''}${t.action ? `<button class="btn sm primary" style="margin-top:6px" onclick="MS.learn.doIdea(${i})">✨ Do it for me</button>` : ''}</div>`).join('')) : '<div class="small muted">Tap for 3 ideas from Mr. Paul about this tune, each with a <b>Do it for me</b> button.</div>'}
+            <div class="label" style="margin-top:6px">Quick tips</div>
+            ${qt.map((q, k) => `<button class="lnquick" onclick="MS.learn.quick(${k})"><b>${esc(q.label)}</b><span>${esc(q.why)}</span></button>`).join('')}</div>
+        </div>
+      </div>
       <div class="lngrid">
         <div class="card col"><div class="label">Instruments on every staff</div><div class="small muted">Pick an instrument for each staff. ▶ Solo plays it alone; ▶ Whole song plays everything.</div>
           ${L.staffs.map((st, si) => `<div class="lnrow"><b>${esc(st.name)}</b><select class="lnsel" onchange="MS.learn.inst(${si},this.value)">${INST_LIST().map(k => `<option ${k === st.inst ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select><button class="btn sm" onclick="MS.learn.solo('${st.id}')">▶ Solo</button></div>`).join('')}
@@ -534,13 +616,9 @@
           <div class="lnstyles">${styles.map(s => `<button class="pill ${(L.style || 'Original') === s ? 'on' : ''}" onclick="MS.learn.style(${esc(JSON.stringify(s))})">${esc(s)}</button>`).join('')}</div>
           ${L.style ? `<div class="lnstylecard"><b>What makes it ${esc(L.style)}:</b> ${fmt(STYLE_INFO[L.style])}</div>` : ''}</div>
       </div>
-      <div class="lngrid">
-        <div class="card col"><div class="row" style="justify-content:space-between"><div class="label">💡 Mr. Paul's ideas</div><button class="btn sm" onclick="MS.learn.ideas()">${LN.tips.length ? 'Give me 3 new ideas' : 'Give me 3 ideas'}</button></div>
-          ${LN.tips.length ? (LN.tips[0].loading ? '<div class="small muted"><span class="lnhg"></span> Thinking…</div>' : LN.tips.map((t, i) => `<div class="lntip"><b>${i + 1}. ${fmt(t.label)}</b>${t.why ? `<div class="small" style="color:#ddd8cc">${fmt(t.why)}</div>` : ''}</div>`).join('')) : '<div class="small muted">Mr. Paul looks at your tune and suggests three things to try, like "Make measure 6 staccato for a bouncy feel."</div>'}</div>
-        <div class="card col"><div class="label">Ask Mr. Paul</div><div class="tiny muted">Example: why does the tune sound finished at the end?</div>
-          <div class="row" style="gap:8px;align-items:flex-end"><textarea id="lnAsk" rows="2" class="lnta" aria-label="Ask Mr. Paul" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();MS.learn.ask()}"></textarea><button class="btn primary" onclick="MS.learn.ask()">Ask</button></div>
-          ${LN.asks.slice(0, 4).map(a => `<div class="lnans"><b>You:</b> ${esc(a.q)}<br>${a.a == null ? '<span class="lnhg"></span> Mr. Paul is thinking…' : '<b>Mr. Paul:</b> ' + fmt(a.a)}</div>`).join('')}</div>
-      </div>
+      <div class="card col" style="margin-top:14px"><div class="label">Ask Mr. Paul</div><div class="tiny muted">Example: why does the tune sound finished at the end?</div>
+        <div class="row" style="gap:8px;align-items:flex-end"><textarea id="lnAsk" rows="2" class="lnta" aria-label="Ask Mr. Paul" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();MS.learn.ask()}"></textarea><button class="btn primary" onclick="MS.learn.ask()">Ask</button></div>
+        ${LN.asks.slice(0, 4).map(a => `<div class="lnans"><b>You:</b> ${esc(a.q)}<br>${a.a == null ? '<span class="lnhg"></span> Mr. Paul is thinking…' : '<b>Mr. Paul:</b> ' + fmt(a.a)}</div>`).join('')}</div>
       <div class="card col lnnext"><div class="row" style="justify-content:space-between;gap:10px;flex-wrap:wrap"><div><div class="t">Happy with your tune?</div><div class="small">Save it as a version (up to 6), then take your favorite to the <b>Control Room</b>, where the engineer and producer add background layers, balance the instruments, add echo and reverb, and get it ready to download as an MP3.</div></div>
         <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" onclick="MS.learn.save()">💾 Save this version</button><button class="btn primary" onclick="MS.learn.useV()">✔ Use this tune → Control Room</button><button class="btn" onclick="MS.learn.summary()">📝 My lesson summary</button></div></div>
         ${LN.versions.length ? `<div class="lnvers">${LN.versions.map((v, i) => `<div class="lnver"><span class="num">${i + 1}</span><div style="min-width:0;flex:1"><b>Version ${i + 1}</b><div class="tiny muted">${esc(v.label)}</div></div><button class="btn sm" onclick="MS.learn.playV(${i})">▶</button><button class="btn sm" onclick="MS.learn.loadV(${i})">Open</button><button class="btn sm primary" onclick="MS.learn.useV(${i})">Use → Control Room</button></div>`).join('')}</div>` : ''}</div>`

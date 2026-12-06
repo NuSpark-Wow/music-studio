@@ -20,14 +20,17 @@
         <div class="row"><button class="btn" style="border-color:#4a6a8a;background:#1a2433" onclick="MS.go('control')">🎚 Control Room</button><button class="btn mod" onclick="MS.a.scan()">📷 Scan sheet music</button><button class="btn mod" onclick="MS.go('restyle')">Restyle</button><button class="btn primary" onclick="MS.go('save')">Save and download</button></div>
       </div>
       ${songMap()}
-      <div class="split" style="margin-top:12px"><div class="main">
+      <div class="split" style="margin-top:12px"><div class="main ${S.view.score !== false ? 'scorev' : ''}">
         ${s.parts.map(x => partCard(x) + (x.id === S.part ? `<div class="mobile-only pinwrap"><div class="pinstaff"><div class="tiny" style="color:var(--amber);margin-bottom:4px">${esc(x.name)} · ${esc(sec.name)} <span class="muted">(stays here while you pick notes)</span></div><div class="staffbox" data-pid="${x.id}" onclick="event.stopPropagation();MS.a.staffTap(event,'${x.id}')"></div><div class="pinbar"></div></div>${notesCard()}</div>` : '')).join('')}
-        <div class="row"><button class="btn sm" onclick="MS.a.addPart()">+ Add a part</button>${s.parts.some(x => x.role !== 'melody') ? `<label class="row small mod"><input type="checkbox" ${ghostGlobal() ? 'checked' : ''} onchange="MS.a.ghostAll(this.checked)"> Show the melody faintly behind the other parts</label>${MS.helpBtn('ghost', '?')}` : ''}</div>
+        <div class="row"><button class="btn sm primary" onclick="MS.a.addPart()">+ Add a staff (another instrument)</button><button class="btn sm" onclick="MS.fill.open()">✨ Fill in a measure for me</button><label class="row small"><input type="checkbox" ${S.view.score !== false ? 'checked' : ''} onchange="S.view.score=this.checked;MS.render()"> 🎼 Score view (all staffs together)</label>${s.parts.some(x => x.role !== 'melody') ? `<label class="row small mod"><input type="checkbox" ${ghostGlobal() ? 'checked' : ''} onchange="MS.a.ghostAll(this.checked)"> Show the melody faintly behind the other parts</label>${MS.helpBtn('ghost', '?')}` : ''}</div>
+        <div class="tiny muted" style="margin:-4px 0 8px">Each staff is one instrument. Add a staff to give another instrument its own line.</div>
+        <div id="tdock"></div>
         ${chordsCard()}
         ${transport()}
         <div class="card adv">${mixer()}</div>
       </div><div class="side">
         <div class="desktop-only">${notesCard()}</div>
+        ${tipsCard()}
         ${soundCard()}
         ${drumsCard()}
       </div></div>` + MS.footer();
@@ -166,8 +169,8 @@
     const I = A().INST[p.inst] || {};
     const role = p.role === 'harmony' ? `<button class="btn sm" onclick="event.stopPropagation();MS.a.harmony('${p.id}')">Suggest a harmony</button>${MS.helpBtn('harmony', '?')}` : p.role === 'bass' ? `<button class="btn sm mod" onclick="event.stopPropagation();MS.a.bassLine()">Make a bass line</button>${MS.helpBtn('bass', '?')}` : '';
     const gh = p.role !== 'melody' && ghostGlobal() ? `<button class="btn sm ghost" aria-pressed="${p.ghost !== false}" onclick="event.stopPropagation();MS.a.ghostPart('${p.id}')" title="Show the melody faintly on this staff">${p.ghost !== false ? 'Melody: shown' : 'Melody: hidden'}</button>` : '';
-    const bh = p.role !== 'melody' && !Object.values(p.notes).some(l => l.some(n => n.p != null)) ? 'bhide' : '';
-    return `<div class="card part tight ${active ? 'active' : ''} ${bh}" onclick="MS.a.activate('${p.id}')">
+    const bh = p.role !== 'melody' && !active && !p.added && !Object.values(p.notes).some(l => l.some(n => n.p != null)) ? 'bhide' : '';
+    return `<div class="card part tight ${active ? 'active' : ''} ${bh} ${MS._glow === p.id ? 'glow' : ''}" data-part="${p.id}" onclick="MS.a.activate('${p.id}')">
       <div class="row" style="justify-content:space-between"><div class="row" style="gap:8px"><span class="dot" style="background:${p.color}"></span><b style="font-family:var(--H);font-size:17px">${esc(p.name)}</b>
       <button class="btn sm ghost" onclick="event.stopPropagation();MS.a.pickInst('${p.id}')" title="Change instrument">${esc(p.inst)}${I.ens ? (p.ens === 'section' ? ' · section' : ' · soloist') : ''} ▾</button>
       ${active ? '<span class="tiny" style="color:var(--amber)">Adding notes here</span>' : '<span class="tiny muted">Tap to add notes here</span>'}</div>
@@ -183,12 +186,30 @@
   MS.a.clearPart = async id => { const p = S.song.parts.find(x => x.id === id); if (await MS.ask('Clear ' + p.name + ' in “' + MS.sec().name + '”?', 'Only this part in this section is erased. Undo brings it back.', [['Clear it', true, 'danger'], ['Cancel', null, '']])) MS.change(s => { s.parts.find(x => x.id === id).notes[S.sec] = []; S.sel = null; }); };
   MS.a.removePart = async id => { const p = S.song.parts.find(x => x.id === id); if (await MS.ask('Remove ' + p.name + '?', 'This takes the part out of the whole song, in every section.', [['Remove part', true, 'danger'], ['Keep it', null, '']])) MS.change(s => { s.parts = s.parts.filter(x => x.id !== id); S.part = s.parts[0].id; }); };
   MS.a.addPart = function () {
-    MS.change(s => {
+    MS.modal(`<div style="max-width:520px;margin:0 auto"><h2>Add a staff</h2><div class="small" style="color:#ddd8cc;margin:6px 0 12px">Each staff is one instrument. Which kind do you want?</div>
+      <div class="grid"><button class="opt" style="text-align:left;cursor:pointer;color:var(--ink)" onclick="MS.a.addPartKind('harmony')"><b style="font-size:17px">🎻 Harmony</b><span class="small" style="color:#ddd8cc">Treble clef. Plays along with the melody, a few notes higher or lower.</span></button>
+      <button class="opt" style="text-align:left;cursor:pointer;color:var(--ink)" onclick="MS.a.addPartKind('bass')"><b style="font-size:17px">🎸 Bass</b><span class="small" style="color:#ddd8cc">Bass clef. The low notes: the floor the whole song stands on.</span></button></div>
+      <div class="row" style="margin-top:12px"><button class="btn ghost" onclick="MS.closeModal()">Cancel</button></div></div>`);
+  };
+  MS.a.addPartKind = function (kind) {
+    MS.closeModal(); let newId = null;
+    // a blank song already has empty harmony and bass staffs that stay hidden at Basic level: show that one instead of adding another
+    const hidden = S.song.parts.find(p => p.role === kind && !p.added && !Object.values(p.notes).some(l => l.some(n => n.p != null)));
+    if (hidden) { MS.change(s => { const p = s.parts.find(x => x.id === hidden.id); p.added = true; S.part = p.id; S.sel = null; }); newId = hidden.id; }
+    else MS.change(s => {
       const used = s.parts.map(p => p.color), col = ['#b39dfa', '#7fb2ff', '#d9d4c8', '#4fc3b8', '#f08a6b'].find(c => !used.includes(c)) || '#d9d4c8';
-      const n = s.parts.filter(p => p.role === 'harmony').length + 1;
-      const p = MS.newPart('Harmony ' + n, 'harmony', 'Flute', col, { vol: 0.55, pan: 0.3 }); s.parts.push(p); S.part = p.id;
+      const base = kind === 'bass' ? 'Bass' : 'Harmony', names = s.parts.map(p => p.name); let k = 1; while (names.includes(k === 1 && kind === 'bass' ? 'Bass' : base + ' ' + k)) k++;
+      const name = k === 1 && kind === 'bass' ? 'Bass' : base + ' ' + k;
+      const p = kind === 'bass' ? MS.newPart(name, 'bass', 'Bass guitar', col, { clef: 'bass', vol: 0.75, rev: 0.1 }) : MS.newPart(name, 'harmony', 'Flute', col, { vol: 0.55, pan: 0.3 });
+      p.added = true; s.parts.push(p); S.part = p.id; newId = p.id; S.sel = null;
     });
-    MS.a.pickInst(S.part);
+    if (S.view.ghost == null || S.view.ghost === false) S.view.ghost = true;
+    MS._glow = newId; MS.render();
+    setTimeout(() => { const el = document.querySelector(`[data-part="${newId}"]`); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 60);
+    setTimeout(() => { MS._glow = null; const el = document.querySelector(`[data-part="${newId}"]`); if (el) el.classList.remove('glow'); }, 2600);
+    const p = S.song.parts.find(x => x.id === newId);
+    MS.toast(`Here's your new ${p.inst} staff, right under the others. Tap on it to add notes${kind === 'harmony' ? ', or press "Suggest a harmony"' : ', or press "Make a bass line"'}.`, 5000);
+    setTimeout(() => MS.a.pickInst(newId), 700);
   };
   MS.a.harmony = function (id) {
     const p = S.song.parts.find(x => x.id === id);
@@ -426,7 +447,6 @@
       <div class="row" style="justify-content:space-between;margin-top:6px"><div class="label">Note length</div>${MS.helpBtn('lengths', '?')}</div><div class="row" style="gap:6px">${lens}</div>
       <div class="row" style="gap:6px"><button class="btn sm" onclick="MS.a.addRest()">Add a rest</button>${S.level !== 'Basic' ? `<label class="row tiny mod"><input type="checkbox" ${S.view.names !== false ? 'checked' : ''} onchange="MS.a.names(this.checked)"> Show note names</label>` : ''}</div>
       <div class="keys pk" aria-label="Piano keyboard"></div>
-      ${singBox(p)}
       <div class="tiny muted">Tap a key or the staff to add a note${n ? ', or to change the selected note' : ''}. To move a note, drag it up or down${'ontouchstart' in window ? ' (press and hold it first)' : ''}.</div>
       ${n ? `<div class="card tight col" style="background:var(--panel2)"><div class="row" style="justify-content:space-between"><b>Selected: ${n.p == null ? 'rest' : MSS.name(n.p, S.song.key)} · ${(LENS.find(l => l[0] === n.d) || [0, fmtBeats(n.d) + ' beats'])[1]}</b><button class="btn sm ghost" onclick="MS.a.deselect()">Done</button></div>
         <div class="row" style="gap:6px"><button class="btn sm" onclick="MS.a.step(1)" aria-label="Higher">▲ Higher</button><button class="btn sm" onclick="MS.a.step(-1)" aria-label="Lower">▼ Lower</button><button class="btn sm adv" onclick="MS.a.step('semi+')">♯</button><button class="btn sm adv" onclick="MS.a.step('semi-')">♭</button>
@@ -434,6 +454,19 @@
         <div class="row" style="gap:6px"><button class="btn sm" onclick="MS.a.toggleRest()">${n.p == null ? 'Make it a note' : 'Make it a rest'}</button><button class="btn sm mod" onclick="MS.a.insertBefore()">Insert before</button><button class="btn sm" onclick="MS.a.del()">Delete</button></div>
         <div class="tiny muted">Tap a length above to change this note. Keyboard: arrows, Delete, R for rest.</div></div>` : ''}
     </div>`;
+  }
+  function tipsCard() {
+    const C = MS.coach; if (!C) return '';
+    if (!C.ideas.length) C.ideas = C.local().slice(0, 3);
+    const sec = MS.sec(), s = S.song, quick = [];
+    s.parts.forEach(p => { const u = MS.used(p.notes[sec.id] || []), len = sec.bars * s.ts; if (u > len + 1e-6) quick.push(`${esc(p.name)} has ${fmtBeats(u - len)} extra beats past the end of ${esc(sec.name)}; they won't play.`); });
+    const bass = s.parts.find(p => p.role === 'bass'), mel = s.parts.find(p => p.role === 'melody');
+    if (mel && (mel.notes[sec.id] || []).some(n => n.p != null) && bass && !(bass.notes[sec.id] || []).some(n => n.p != null)) quick.push('Your bass is empty in ' + esc(sec.name) + '. Press <b>✨ Fill in a measure for me</b>, or <b>Make a bass line</b> on the bass staff.');
+    if (mel && MS.used(mel.notes[sec.id] || []) < sec.bars * s.ts && MS.used(mel.notes[sec.id] || []) > 0) quick.push(`The melody fills ${fmtBeats(MS.used(mel.notes[sec.id] || []))} of ${sec.bars * s.ts} beats. Stuck? Let Mr. Paul fill a measure.`);
+    return `<div class="card col tips"><div class="row" style="justify-content:space-between"><div class="label">💡 Tips & suggestions</div><button class="btn sm" onclick="MS.coach.fill(false)">${MS.coach.loading ? 'Thinking…' : 'New ideas'}</button></div>
+      ${C.ideas.map((i, k) => `<div class="tipi"><b>${esc(i.label)}</b>${i.why ? `<div class="tiny muted">${esc(i.why)}</div>` : ''}${i.action && i.action.type !== 'tip' ? `<button class="btn sm primary" style="margin-top:6px" onclick="MS.coach.apply(${k})">✨ Do it for me</button>` : (i.action && i.action.text ? `<div class="tiny" style="margin-top:4px;color:#ddd8cc">${esc(i.action.text)}</div>` : '')}</div>`).join('')}
+      ${quick.length ? `<div class="label" style="margin-top:4px">Quick tips</div>${quick.slice(0, 3).map(q => `<div class="tiny" style="color:#ddd8cc">• ${q}</div>`).join('')}` : ''}
+      <button class="btn sm" onclick="MS.fill.open()">✨ Fill in a measure for me</button><div class="tiny muted">Undo is always available after a suggestion.</div></div>`;
   }
   function singBox(p) {
     if (MS._recording) return `<div class="card tight col" style="background:var(--panel2);border-color:#f08a6b"><b>🎤 Listening… sing your tune</b>

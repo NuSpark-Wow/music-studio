@@ -33,7 +33,7 @@
   // rule-based ideas: always available, no AI needed
   function localIdeas() {
     const s = S.song, out = [];
-    if (!s) return [{ label: 'Start a new song', why: 'Write or sing your first notes', action: { type: 'go', screen: 'new' } }, { label: 'Open The Music Room', why: 'Short lessons, 2 to 4 minutes each', action: { type: 'go', screen: 'room' } }, { label: 'Start from Ode to Joy', why: 'A classic anyone can use', action: { type: 'classic', name: 'Ode to Joy (Beethoven)' } }];
+    if (!s) return [{ label: 'Start a new song', why: 'Write your first notes', action: { type: 'go', screen: 'new' } }, { label: 'Open The Music Room', why: 'Short lessons, 2 to 4 minutes each', action: { type: 'go', screen: 'room' } }, { label: 'Start from Ode to Joy', why: 'A classic anyone can use', action: { type: 'classic', name: 'Ode to Joy (Beethoven)' } }];
     if (S.screen === 'room') return [{ label: 'Try the next lesson', why: 'Each one takes 2 to 4 minutes', action: { type: 'go', screen: 'room' } }, { label: 'Open the studio', why: 'Instruments, drums and vocals', action: { type: 'go', screen: 'studio' } }, { label: 'Start from Twinkle, Twinkle', why: 'Practice on a song you know', action: { type: 'classic', name: 'Twinkle, Twinkle, Little Star' } }].filter(i => !C.seen.includes(i.label));
     const sec = MS.sec(), mel = s.parts.find(p => p.role === 'melody'), har = s.parts.find(p => p.role === 'harmony'), bass = s.parts.find(p => p.role === 'bass');
     const melHere = mel && (mel.notes[sec.id] || []).some(n => n.p != null);
