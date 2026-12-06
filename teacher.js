@@ -113,11 +113,14 @@
     }
     if (!S.song) return { k: 'START HERE', say: L === 'Basic' ? `New to music? Press "Learn mode". Ready to write your own? Press "Play mode".` : `Explore a tune in Learn mode, or write your own in Play mode.`, target: { sel: '.door.learn' }, act: ['Start Learn mode', () => MS.go('learn')] };
     if (S.screen === 'home') return { k: 'WELCOME BACK', say: `Let's keep going on “${S.song.title}”.`, act: ['Continue my song', () => MS.go('studio')] };
-    const list = songSteps(), i = list.findIndex(x => !x.done());
+    const list = songSteps(); let i = list.findIndex(x => !x.done());
+    // in the Control Room or Save room, talk about this room first (a song from Learn mode is already written)
+    if (i >= 0 && ['control', 'save'].includes(S.screen)) { const j = list.findIndex(x => x.screen === S.screen && !x.done()); if (j >= 0) i = j; }
     if (i < 0) return { k: 'SONG DONE 🎉', say: `You made a finished song! Want to hear it a new way? Try Restyle: R&B, classical, rock and more.`, act: ['Try Restyle', () => MS.go('restyle')] };
     const st = list[i], away = st.screen !== S.screen && !(st.screen === 'studio' && ['words', 'restyle'].includes(S.screen));
     let act = st.act;
     if (away && (!act || !/Take me|Show me/.test(act[0]))) act = ['Take me there', () => { MS.go(st.screen); setTimeout(() => T.show(), 350); }];
+    if (!away && act && /^Take me there/.test(act[0])) act = null;
     if (!act && st.target) act = ['Show me', () => T.show()];
     return { k: L === 'Moderate' ? `COACH'S NEXT MOVE · ${i + 1} OF ${list.length}` : `STEP ${i + 1} OF ${list.length}`, n: i, total: list.length, id: st.id, say: st.say[L] || st.say.Moderate, why: L === 'Advanced' ? '' : st.why, target: away ? null : st.target, act, skip: st.skip, before: st.before };
   };
