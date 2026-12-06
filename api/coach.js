@@ -388,13 +388,52 @@ Mood: ${mood}. Pick a tempo word that fits the mood. Give it a short original ti
     dyn, hair, rit: out.rit ? Math.max(5, Math.min(7, (out.rit | 0) - 1)) : 6, explain: clip(out.explain, 400)
   };
 }
-const TIPS_TOOL = { name: "tips", description: "Three teaching ideas", input_schema: { type: "object", properties: { ideas: { type: "array", items: { type: "object", properties: { label: { type: "string" }, why: { type: "string" } }, required: ["label", "why"] } } }, required: ["ideas"] } };
+const TIPS_TOOL = { name: "tips", description: "Three teaching ideas, each with an action the app can do for the student", input_schema: { type: "object", properties: { ideas: { type: "array", items: { type: "object", properties: {
+  label: { type: "string" }, why: { type: "string" },
+  action: { type: "object", description: "What 'Do it for me' does. type: art (staccato/accent on one note or a whole measure), len (change one note's length), pitch (change one note), style, tempo, inst, or none. staff: mel|har|bas. m: measure 1-8. i: note number in that measure starting at 1 (leave out for the whole measure). value: for art 'stac'|'acc'|'none'; for len beats (0.5,1,1.5,2,3,4); for pitch a note like 'G5'; for style one of Classical, Pop, Jazz, Rock, Country, Latin, Blues, R&B, Reggae, Hip-Hop; for tempo one of Largo, Adagio, Andante, Moderato, Allegro, Presto; for inst an instrument name." }
+  }, required: ["label", "why"] } } }, required: ["ideas"] } };
+const LSTYLE_NAMES = ["Classical", "Pop", "Jazz", "Rock", "Country", "Latin", "Blues", "R&B", "Reggae", "Hip-Hop"];
+function cleanAction(a) {
+  if (!a || typeof a !== "object") return null;
+  const t = String(a.type || ""), staff = ["mel", "har", "bas"].includes(a.staff) ? a.staff : "mel", m = Math.max(1, Math.min(8, a.m | 0 || 1)), i = a.i ? Math.max(1, a.i | 0) : 0;
+  if (t === "art" && ["stac", "acc", "none"].includes(a.value)) return { type: t, staff, m, i, value: a.value };
+  if (t === "len" && DURS.includes(Number(a.value)) && i) return { type: t, staff, m, i, value: Number(a.value) };
+  if (t === "pitch" && toMidi(a.value) != null && i) return { type: t, staff, m, i, value: toMidi(a.value) };
+  if (t === "style" && LSTYLE_NAMES.includes(a.value)) return { type: t, value: a.value };
+  if (t === "tempo" && TEMPO_WORDS.includes(a.value)) return { type: t, value: a.value };
+  if (t === "inst" && INSTRUMENTS.includes(a.value)) return { type: t, staff, value: a.value };
+  return null;
+}
 async function learnTips(body) {
   const level = clip(body.level, 20) || "Basic";
   const sys = `You are Mr. Paul, a warm music teacher. A ${level} student is exploring a short piece in Learn mode. They can move, add and remove notes, change note lengths, add staccato or accents, change instruments, styles and tempo.
-Give exactly 3 different, specific ideas they can try right now on THIS piece, each a short instruction (under 14 words) naming the measure and what to change, plus a one-sentence "why" that teaches a music idea with the music word in **bold**. Plain English for Basic.`;
-  const out = await tryTwice(m => callTool(sys, TIPS_TOOL, "The piece: " + clip(JSON.stringify(body.song || {}), 3000), 900, j => Array.isArray(j.ideas) && j.ideas.length > 0, m), FAST, MODEL);
-  return { ideas: out.ideas.slice(0, 3).map(x => ({ label: clip(x.label, 120), why: clip(x.why, 220) })) };
+Give exactly 3 different, specific ideas they can try right now on THIS piece, each a short instruction (under 14 words) naming the measure and what to change, plus a one-sentence "why" that teaches a music idea with the music word in **bold**. Plain English for Basic.
+Give each idea an "action" so the app can do it for them. Measures and note numbers refer to the piece as given (notes are numbered from 1 in each measure). Only use actions that exactly match the label.`;
+  const out = await tryTwice(m => callTool(sys, TIPS_TOOL, "The piece: " + clip(JSON.stringify(body.song || {}), 3500), 1200, j => Array.isArray(j.ideas) && j.ideas.length > 0, m), FAST, MODEL);
+  return { ideas: out.ideas.slice(0, 3).map(x => ({ label: clip(x.label, 120), why: clip(x.why, 220), action: cleanAction(x.action) })) };
+}
+// fillMeasure { key, ts, chord, prev, next, level, mood } -> 3 melody options for one measure, each exactly ts beats
+const FILL_TOOL = { name: "options", description: "Three melody options for one measure", input_schema: { type: "object", properties: { options: { type: "array", items: { type: "object", properties: {
+  label: { type: "string" }, why: { type: "string" }, notes: { type: "array", items: { type: "object" }, description: "notes {n:'E5' or 'rest', d: beats}" } }, required: ["label", "notes"] } } }, required: ["options"] } };
+function fitBeats(ns, ts) {
+  const out = []; let acc = 0;
+  for (const x of ns) { if (acc >= ts - 1e-6) break; const room = ts - acc; const d = Math.min(x.d, room); const dd = DURS.find(v => v <= d + 1e-6) || 0.5; out.push({ p: x.p, d: Math.min(dd, room) }); acc += Math.min(dd, room); }
+  let left = ts - acc; DURS.forEach(v => { while (left >= v - 1e-6) { out.push({ p: null, d: v }); left -= v; } });
+  return out;
+}
+async function fillMeasure(body) {
+  const level = clip(body.level, 20) || "Basic", ts = body.ts === 3 ? 3 : 4, key = clip(body.key, 20) || "C major", chord = clip(body.chord, 12);
+  const sys = `You are Mr. Paul, a music teacher helping a ${level} student who is stuck on one measure of their own song. Write 3 different ORIGINAL melody options for that one measure.
+Key: ${key}. Time: ${ts}/4, so each option must add up to exactly ${ts} beats. Allowed lengths: 4, 3, 2, 1.5, 1, 0.5 beats. Notes like E5, F#4 (middle C is C4), range C4 to A5, or "rest".
+${chord ? `The chord in this measure is ${chord}: lean on its notes, especially on beat 1.` : ""} Connect smoothly from the notes before it and lead into the notes after it.
+Option 1 "Simple": calm, mostly steps and longer notes. Option 2 "Busier": more rhythm, some eighth notes. Option 3 "Surprise": a leap or an unexpected rhythm that still fits.
+"why" is one short sentence teaching what the option does, with the music word in **bold**.`;
+  const user = `Notes before this measure: ${clip(JSON.stringify(body.prev || []), 400)}\nNotes after: ${clip(JSON.stringify(body.next || []), 400)}`;
+  const out = await tryTwice(m => callTool(sys, FILL_TOOL, user, 1400, j => Array.isArray(j.options) && j.options.length > 0, m), FAST, MODEL);
+  return { options: out.options.slice(0, 3).map(o => {
+    let ns = (Array.isArray(o.notes) ? o.notes : []).map(x => { if (!x || typeof x !== "object") return null; const rest = /rest/i.test(String(x.n || "")); let p = rest ? null : toMidi(x.n); if (!rest && p == null) return null; if (p != null) { while (p < 60) p += 12; while (p > 81) p -= 12; } return { p, d: snapD(x.d) }; }).filter(Boolean);
+    return { label: clip(o.label, 40) || "Option", why: clip(o.why, 200), notes: fitBeats(ns, ts) };
+  }).filter(o => o.notes.some(x => x.p != null)) };
 }
 const SUM_TOOL = { name: "summary", description: "Music lesson summary", input_schema: { type: "object", properties: {
   greeting: { type: "string" }, aboutSong: { type: "string" }, journey: { type: "array", items: { type: "object", properties: { n: { type: "integer" }, lesson: { type: "string" } } } },
@@ -435,6 +474,7 @@ module.exports = async (req, res) => {
     if (body.part === "learnTips") return res.json(await learnTips(body));
     if (body.part === "learnSummary") return res.json(await learnSummary(body));
     if (body.part === "learnAsk") return res.json(await learnAsk(body));
+    if (body.part === "fillMeasure") return res.json(await fillMeasure(body));
     if (body.part === "scan") { if (scanLimited(req)) return res.status(429).json({ error: "slow_down", message: "That's a lot of scans for one hour. Take a short break and try again soon." }); return res.json(await scan(body)); }
     return res.status(400).json({ error: "unknown_part" });
   } catch (e) {
