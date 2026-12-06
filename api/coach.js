@@ -390,11 +390,13 @@ Mood: ${mood}. Pick a tempo word that fits the mood. Give it a short original ti
 }
 const TIPS_TOOL = { name: "tips", description: "Three teaching ideas, each with an action the app can do for the student", input_schema: { type: "object", properties: { ideas: { type: "array", items: { type: "object", properties: {
   label: { type: "string" }, why: { type: "string" },
-  action: { type: "object", description: "What 'Do it for me' does. type: art (staccato/accent on one note or a whole measure), len (change one note's length), pitch (change one note), style, tempo, inst, or none. staff: mel|har|bas. m: measure 1-8. i: note number in that measure starting at 1 (leave out for the whole measure). value: for art 'stac'|'acc'|'none'; for len beats (0.5,1,1.5,2,3,4); for pitch a note like 'G5'; for style one of Classical, Pop, Jazz, Rock, Country, Latin, Blues, R&B, Reggae, Hip-Hop; for tempo one of Largo, Adagio, Andante, Moderato, Allegro, Presto; for inst an instrument name." }
-  }, required: ["label", "why"] } } }, required: ["ideas"] } };
+  action: { type: "object", properties: { type: { type: "string", enum: ["art", "len", "pitch", "style", "tempo", "inst", "none"] }, staff: { type: "string", enum: ["mel", "har", "bas"] }, m: { type: "integer" }, i: { type: "integer" }, value: { type: "string" } }, required: ["type"], description: "What 'Do it for me' does. type: art (staccato/accent on one note or a whole measure), len (change one note's length), pitch (change one note), style, tempo, inst, or none. staff: mel|har|bas. m: measure 1-8. i: note number in that measure starting at 1 (leave out for the whole measure). value: for art 'stac'|'acc'|'none'; for len beats (0.5,1,1.5,2,3,4); for pitch a note like 'G5'; for style one of Classical, Pop, Jazz, Rock, Country, Latin, Blues, R&B, Reggae, Hip-Hop; for tempo one of Largo, Adagio, Andante, Moderato, Allegro, Presto; for inst an instrument name." }
+  }, required: ["label", "why", "action"] } } }, required: ["ideas"] } };
 const LSTYLE_NAMES = ["Classical", "Pop", "Jazz", "Rock", "Country", "Latin", "Blues", "R&B", "Reggae", "Hip-Hop"];
 function cleanAction(a) {
   if (!a || typeof a !== "object") return null;
+  const ALIAS = { staccato: "stac", accent: "acc", accents: "acc", remove: "none", melody: "mel", harmony: "har", bass: "bas" };
+  a = Object.assign({}, a); ["value", "staff"].forEach(k => { const v = String(a[k] == null ? "" : a[k]).trim(); if (ALIAS[v.toLowerCase()]) a[k] = ALIAS[v.toLowerCase()]; });
   const t = String(a.type || ""), staff = ["mel", "har", "bas"].includes(a.staff) ? a.staff : "mel", m = Math.max(1, Math.min(8, a.m | 0 || 1)), i = a.i ? Math.max(1, a.i | 0) : 0;
   if (t === "art" && ["stac", "acc", "none"].includes(a.value)) return { type: t, staff, m, i, value: a.value };
   if (t === "len" && DURS.includes(Number(a.value)) && i) return { type: t, staff, m, i, value: Number(a.value) };
@@ -408,7 +410,7 @@ async function learnTips(body) {
   const level = clip(body.level, 20) || "Basic";
   const sys = `You are Mr. Paul, a warm music teacher. A ${level} student is exploring a short piece in Learn mode. They can move, add and remove notes, change note lengths, add staccato or accents, change instruments, styles and tempo.
 Give exactly 3 different, specific ideas they can try right now on THIS piece, each a short instruction (under 14 words) naming the measure and what to change, plus a one-sentence "why" that teaches a music idea with the music word in **bold**. Plain English for Basic.
-Give each idea an "action" so the app can do it for them. Measures and note numbers refer to the piece as given (notes are numbered from 1 in each measure). Only use actions that exactly match the label.`;
+Give each idea an "action" so the app can do it for them. Measures and note numbers refer to the piece as given (notes are numbered from 1 in each measure). Every idea must be ONE action: one note's length or pitch, staccato or accent on one note or a whole measure, a style, a tempo word, or one staff's instrument. Only use actions that exactly match the label, and name the exact note number in the label (for example "note 2 of measure 6"), never "the last note" or "notes 2 and 3".`;
   const out = await tryTwice(m => callTool(sys, TIPS_TOOL, "The piece: " + clip(JSON.stringify(body.song || {}), 3500), 1200, j => Array.isArray(j.ideas) && j.ideas.length > 0, m), FAST, MODEL);
   return { ideas: out.ideas.slice(0, 3).map(x => ({ label: clip(x.label, 120), why: clip(x.why, 220), action: cleanAction(x.action) })) };
 }
