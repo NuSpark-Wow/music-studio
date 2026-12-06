@@ -12,8 +12,8 @@ const HOURLY_LIMIT = 120;
 const hits = new Map();
 
 const INSTRUMENTS = ["Grand piano", "Electric piano", "Organ", "Harpsichord", "Celesta", "Violins", "Violas", "Cellos", "Double bass", "Harp", "Flute", "Oboe", "Clarinet", "Bassoon", "Trumpet", "French horn", "Trombone", "Tuba", "Glockenspiel", "Timpani", "Acoustic guitar", "Electric guitar", "Bass guitar", "Synth", "Choir", "Spanish guitar", "Marimba", "Sitar", "Tanpura", "Bansuri", "Oud", "Koto", "Guzheng", "Erhu", "Shakuhachi", "Kalimba", "Steel drums", "Bagpipes", "Tin whistle", "Fiddle", "Banjo", "Harmonica", "Accordion"];
-const DRUMS = ["None", "Pop", "Rock", "Soft ballad", "R&B", "Hip-hop", "Jazz swing", "Country", "Waltz", "March", "Latin", "Reggae"];
-const STYLES = ["Pop", "R&B", "Rock", "Jazz swing", "Classical", "Full orchestra", "Country", "Hip-hop", "Soft ballad", "March", "World"];
+const DRUMS = ["None", "Pop", "Rock", "Soft ballad", "R&B", "Hip-hop", "Jazz swing", "Country", "Waltz", "March", "Latin", "Reggae", "Blues shuffle"];
+const STYLES = ["Pop", "R&B", "Rock", "Jazz swing", "Classical", "Full orchestra", "Country", "Hip-hop", "Soft ballad", "March", "World", "Blues", "Latin", "Reggae"];
 
 async function anthropic(body) {
   const r = await fetch("https://api.anthropic.com/v1/messages", {
@@ -323,6 +323,100 @@ Question: "${clip(body.q, 240)}"`;
   return { answer: clip(out.answer, 700), steps: (Array.isArray(out.steps) ? out.steps : []).slice(0, 4).map(x => clip(x, 140)), word: clip(out.word, 30) };
 }
 
+
+// ---------- Learn mode ----------
+// compose { mood, level, ts } -> an original 8-measure tune full of music symbols to explore
+// learnTips { song, level } -> 3 teaching ideas; learnSummary { song, versions, log, level, name } -> Mr. Paul's Music Lesson Summary
+// learnAsk { q, song, level, context } -> an answer
+const LKEYS = ["C major", "G major", "F major", "D major"];
+const TEMPO_WORDS = ["Largo", "Adagio", "Andante", "Moderato", "Allegro", "Presto"];
+const DURS = [4, 3, 2, 1.5, 1, 0.5];
+function toMidi(n) {
+  const m = /^([A-Ga-g])\s*([#b♯♭]?)\s*(\d)$/.exec(String(n || "").trim()); if (!m) return null;
+  const base = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1].toUpperCase()];
+  const acc = m[2] === "#" || m[2] === "♯" ? 1 : m[2] === "b" || m[2] === "♭" ? -1 : 0;
+  return (+m[3] + 1) * 12 + base + acc;
+}
+const snapD = d => { d = Number(d) || 1; return DURS.reduce((a, b) => Math.abs(b - d) < Math.abs(a - d) ? b : a, 1); };
+function cleanMeasures(arr, lo, hi) {
+  const out = [];
+  for (let i = 0; i < 8; i++) {
+    const m = Array.isArray(arr) && Array.isArray(arr[i]) ? arr[i] : [];
+    const ns = m.slice(0, 12).map(x => {
+      if (!x || typeof x !== "object") return null;
+      const rest = /rest/i.test(String(x.n || "")); let p = rest ? null : toMidi(x.n);
+      if (!rest && p == null) return null;
+      if (p != null) { while (p < lo) p += 12; while (p > hi) p -= 12; }
+      return { p, d: snapD(x.d), art: x.art === "stac" || x.art === "acc" ? x.art : "", tie: !!x.tie && p != null };
+    }).filter(Boolean);
+    out.push(ns.length ? ns : null);
+  }
+  return out;
+}
+const COMPOSE_TOOL = {
+  name: "compose", description: "An original short piece of music written for learning, measure by measure.",
+  input_schema: { type: "object", properties: {
+    title: { type: "string" }, key: { type: "string", enum: LKEYS }, ts: { type: "integer", enum: [3, 4] }, tempoWord: { type: "string", enum: TEMPO_WORDS },
+    chords: { type: "array", items: { type: "string" }, description: "8 chord names, one per measure, like F, Bb, C7, Dm" },
+    melody: { type: "array", description: "8 measures; each is an array of notes {n:'F4' or 'rest', d: beats, art:'stac'|'acc'|'' , tie: true if tied to the next note}", items: { type: "array", items: { type: "object" } } },
+    harmony: { type: "array", items: { type: "array", items: { type: "object" } } },
+    bass: { type: "array", items: { type: "array", items: { type: "object" } } },
+    dynamics: { type: "array", items: { type: "object" }, description: "[{m:1-8, b:beat from 0, v:'pp'|'p'|'mp'|'mf'|'f'|'ff'}]" },
+    hairpins: { type: "array", items: { type: "object" }, description: "[{t:'cresc'|'decresc', m, b, tm, tb}]" },
+    rit: { type: "integer", description: "measure number where ritardando starts, 6-8" },
+    explain: { type: "string" } }, required: ["title", "key", "ts", "tempoWord", "chords", "melody"] }
+};
+async function compose(body) {
+  const level = clip(body.level, 20) || "Basic", mood = clip(body.mood, 40) || "happy", ts = body.ts === 3 ? 3 : 4;
+  const sys = `You are Mr. Paul, a music teacher. You compose short ORIGINAL pieces for students to study in an interactive music class. Never copy or imitate an existing song or melody.
+Write exactly 8 measures in ${ts}/4 time. Measures 1-4 are part A (it will be repeated), measures 5-8 are part B.
+Every measure must add up to exactly ${ts} beats in every part. Allowed note lengths in beats: 4 (whole, only in 4/4), 3 (dotted half), 2 (half), 1.5 (dotted quarter), 1 (quarter), 0.5 (eighth). Count carefully.
+Notes are written like F4, Bb4, C#5 (middle C is C4), or "rest". Melody range C4 to A5. Harmony range C4 to A4. Bass range E2 to C4.
+The key must be one of: ${LKEYS.join(", ")}. Use simple chords that fit the key, one per measure. End part B on the home note (the tonic) as a long note.
+So the student can explore many symbols, include in the melody: at least 2 staccato notes (art:"stac"), 1 accented note (art:"acc"), 1 tie (tie:true on the first of two same-pitch notes), 1 dotted note, at least 2 eighth notes, 1 rest, and if it sounds good 1 accidental. Give the harmony and bass simple half or whole notes that fit the chords.
+Dynamics: start with a soft or medium marking, include at least 3 markings and one crescendo and one decrescendo hairpin. Add a ritardando near the end.
+Mood: ${mood}. Pick a tempo word that fits the mood. Give it a short original title. "explain" is 1-2 friendly sentences on how you built it, for a ${level} student.`;
+  const out = await tryTwice(m => callTool(sys, COMPOSE_TOOL, `Compose the piece. Mood: ${mood}.`, 3500, j => Array.isArray(j.melody) && j.melody.length >= 6, m), MODEL, MODEL);
+  const key = LKEYS.includes(out.key) ? out.key : "C major";
+  const chords = (Array.isArray(out.chords) ? out.chords : []).slice(0, 8).map(c => String(c || "").trim().replace(/♭/g, "b").replace(/♯/g, "#")).map(c => /^[A-G][b#]?(m|maj7|m7|7|dim|sus4|sus2|6)?$/.test(c) ? c : "");
+  while (chords.length < 8) chords.push("");
+  const dyn = (Array.isArray(out.dynamics) ? out.dynamics : []).filter(x => x && ["pp", "p", "mp", "mf", "f", "ff"].includes(x.v)).slice(0, 8).map(x => ({ m: Math.max(0, Math.min(7, (x.m | 0) - 1)), b: Math.max(0, Math.min(ts - 0.5, Number(x.b) || 0)), v: x.v }));
+  const hair = (Array.isArray(out.hairpins) ? out.hairpins : []).filter(x => x && (x.t === "cresc" || x.t === "decresc")).slice(0, 4).map(x => ({ t: x.t, m: Math.max(0, Math.min(7, (x.m | 0) - 1)), b: Math.max(0, Math.min(ts, Number(x.b) || 0)), tm: Math.max(0, Math.min(7, ((x.tm || x.m) | 0) - 1)), tb: Math.max(0, Math.min(ts, Number(x.tb) || ts)) }));
+  return {
+    title: clip(out.title, 60) || "A New Tune", key, ts: out.ts === 3 ? 3 : ts, tempoWord: TEMPO_WORDS.includes(out.tempoWord) ? out.tempoWord : "Moderato", chords,
+    mel: cleanMeasures(out.melody, 60, 81), har: cleanMeasures(out.harmony, 57, 72), bas: cleanMeasures(out.bass, 40, 60),
+    dyn, hair, rit: out.rit ? Math.max(5, Math.min(7, (out.rit | 0) - 1)) : 6, explain: clip(out.explain, 400)
+  };
+}
+const TIPS_TOOL = { name: "tips", description: "Three teaching ideas", input_schema: { type: "object", properties: { ideas: { type: "array", items: { type: "object", properties: { label: { type: "string" }, why: { type: "string" } }, required: ["label", "why"] } } }, required: ["ideas"] } };
+async function learnTips(body) {
+  const level = clip(body.level, 20) || "Basic";
+  const sys = `You are Mr. Paul, a warm music teacher. A ${level} student is exploring a short piece in Learn mode. They can move, add and remove notes, change note lengths, add staccato or accents, change instruments, styles and tempo.
+Give exactly 3 different, specific ideas they can try right now on THIS piece, each a short instruction (under 14 words) naming the measure and what to change, plus a one-sentence "why" that teaches a music idea with the music word in **bold**. Plain English for Basic.`;
+  const out = await tryTwice(m => callTool(sys, TIPS_TOOL, "The piece: " + clip(JSON.stringify(body.song || {}), 3000), 900, j => Array.isArray(j.ideas) && j.ideas.length > 0, m), FAST, MODEL);
+  return { ideas: out.ideas.slice(0, 3).map(x => ({ label: clip(x.label, 120), why: clip(x.why, 220) })) };
+}
+const SUM_TOOL = { name: "summary", description: "Music lesson summary", input_schema: { type: "object", properties: {
+  greeting: { type: "string" }, aboutSong: { type: "string" }, journey: { type: "array", items: { type: "object", properties: { n: { type: "integer" }, lesson: { type: "string" } } } },
+  learned: { type: "string" }, terms: { type: "array", items: { type: "object", properties: { term: { type: "string" }, def: { type: "string" } } } },
+  tryNext: { type: "array", items: { type: "string" } }, closing: { type: "string" } }, required: ["greeting", "aboutSong", "terms"] } };
+async function learnSummary(body) {
+  const level = clip(body.level, 20) || "Basic", name = clip(body.name, 40);
+  const sys = `You are Mr. Paul, a warm music teacher. Write a student's Music Lesson Summary for today's Learn mode class: a teacher's note, full and generous (about twice as long as a normal note), specific to what they did. Plain English for a ${level} student, with key music words in **bold**.
+Return: greeting (2-3 sentences${name ? ", using the name " + name : ""}), aboutSong (4-6 sentences: the key, time signature, tempo, style and what makes the piece work), journey (one entry per saved version, 2-3 sentences each on what it shows and what it taught), learned (4-6 sentences on what their changes taught them), terms (6-8 music words from today with plain-English definitions), tryNext (4 short ideas for next time), closing (1-2 encouraging sentences).`;
+  const user = `The piece: ${clip(JSON.stringify(body.song || {}), 2500)}\nSaved versions: ${clip(JSON.stringify(body.versions || []), 800)}\nWhat they changed today: ${clip(JSON.stringify(body.log || []), 1500)}`;
+  const out = await tryTwice(m => callTool(sys, SUM_TOOL, user, 3200, j => typeof j.greeting === "string", m), MODEL, MODEL);
+  return { greeting: clip(out.greeting, 500), aboutSong: clip(out.aboutSong, 1200), journey: (Array.isArray(out.journey) ? out.journey : []).slice(0, 6).map(j => ({ n: j.n | 0, lesson: clip(j.lesson, 500) })),
+    learned: clip(out.learned, 1200), terms: (Array.isArray(out.terms) ? out.terms : []).slice(0, 8).map(t => ({ term: clip(t.term, 40), def: clip(t.def, 240) })),
+    tryNext: (Array.isArray(out.tryNext) ? out.tryNext : []).slice(0, 4).map(x => clip(x, 160)), closing: clip(out.closing, 300) };
+}
+async function learnAsk(body) {
+  const level = clip(body.level, 20) || "Basic";
+  const sys = `You are Mr. Paul, a warm music teacher in Learn mode of The Music Studio. Answer the ${level} student's question in 2-6 short sentences, plain English, music words in **bold**. Stay on music and the piece. If you need more detail to answer well, ask one short clarifying question instead.`;
+  const out = await tryTwice(m => callTool(sys, TEACH_TOOL, `The piece: ${clip(JSON.stringify(body.song || {}), 2500)}\nThey are looking at: ${clip(body.context, 300)}\nQuestion: "${clip(body.q, 300)}"`, 700, j => typeof j.answer === "string" && j.answer.length > 0, m), FAST, MODEL);
+  return { answer: clip(out.answer, 900) };
+}
+
 // ---------- handler ----------
 module.exports = async (req, res) => {
   if (!(await require("./_lwgate")(req, res, "music-studio"))) return;
@@ -337,6 +431,10 @@ module.exports = async (req, res) => {
     if (body.part === "lyrics") return res.json(await lyrics(body));
     if (body.part === "brief") return res.json(await brief(body));
     if (body.part === "teacher") return res.json(await teacher(body));
+    if (body.part === "compose") return res.json(await compose(body));
+    if (body.part === "learnTips") return res.json(await learnTips(body));
+    if (body.part === "learnSummary") return res.json(await learnSummary(body));
+    if (body.part === "learnAsk") return res.json(await learnAsk(body));
     if (body.part === "scan") { if (scanLimited(req)) return res.status(429).json({ error: "slow_down", message: "That's a lot of scans for one hour. Take a short break and try again soon." }); return res.json(await scan(body)); }
     return res.status(400).json({ error: "unknown_part" });
   } catch (e) {
