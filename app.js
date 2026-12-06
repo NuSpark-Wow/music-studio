@@ -176,7 +176,7 @@
   MS.a.level = l => { S.level = l; MS.save(); MS.render(); };
   MS.a.paper = p => { S.paper = p; MS.save(); MS.render(); };
   MS.footer = function (extra) {
-    return `<div class="foot">${extra ? extra + '<br>' : ''}Small print: Instrument sounds are built in and sound good, not studio-grade. AI suggestions and lyric ideas can be wrong; you have the final say. Music you didn't write is for personal use only. Music symbols: Bravura font (SIL Open Font License). MP3 encoding: LAME (LGPL).</div>`;
+    return `<div class="foot">${extra ? extra + '<br>' : ''}Small print: Instrument sounds are built in and sound good, not studio-grade. AI suggestions and tunes can be wrong; you have the final say. Music you didn't write is for personal use only. Music symbols: Bravura font (SIL Open Font License). MP3 encoding: LAME (LGPL).</div>`;
   };
   MS.banner = function () {
     // generic instruments: piano keys, guitar, violin, drum, microphone, notes

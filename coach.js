@@ -16,7 +16,7 @@
     const s = S.song; if (!s) return { label: 'Knows: nothing yet. Start a song!', key: 'none' };
     const sec = MS.sec(), scr = S.screen;
     const name = scr === 'control' ? 'Control Room' : scr === 'vocal' ? 'Vocal Room' : scr === 'room' ? 'Music Room' : scr === 'restyle' ? 'Restyle' : scr === 'save' ? 'Save' : 'Studio';
-    return { label: `${name} · ${sec ? sec.name + ' · ' : ''}${s.key} · ${s.tempo} BPM`, key: scr + '|' + (sec && sec.id) };
+    return { label: `${name} · ${sec ? sec.name + ' · ' : ''}${s.key} · ${s.tempo} BPM`, key: scr + '|' + (sec && sec.id) + '|' + (sec ? s.parts.map(p => (p.notes[sec.id] || []).some(n => n.p != null) ? 1 : 0).join('') + ((s.chords[sec.id] || []).some(Boolean) ? 'c' : '') : '') };
   }
   C.summary = function () {
     const s = S.song, sec = MS.sec();
