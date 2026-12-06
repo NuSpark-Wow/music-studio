@@ -274,7 +274,8 @@
     'Waltz': { k: 'x...........', s: '....x...x...', h: 'x...x...x...' },
     'March': { k: 'x.......x.......', s: 'x.xxx.x.x.xxx.x.' },
     'Latin': { k: 'x..x..x.x..x..x.', r: 'x.x.x.x.x.x.x.x.', c: '...x..x....x..x.', soft: true },
-    'Reggae': { k: '........x.......', s: '........x.......', h: '..x...x...x...x.' }
+    'Reggae': { k: '........x.......', s: '........x.......', h: '..x...x...x...x.' },
+    'Blues shuffle': { k: 'x.......x.......', s: '....x.......x...', h: 'x.xxx.xxx.xxx.xx', swing: true, soft: true }
   };
   // extra percussion: switches on the Drums card. Patterns are 16 steps (first 12 used in 3/4). x = hit, h = high, l = low
   A.PERC = {
@@ -435,6 +436,7 @@
           if (style === 'Sustained') play(0, song.ts * 0.98, notes, 0.5);
           else if (style === 'Arpeggio') { const arp = notes.concat([notes[0] + 12]); for (let i = 0; i < song.ts * 2; i++) play(i * 0.5, 0.5, [arp[i % arp.length]], 0.55); }
           else if (style === 'Strum') { for (let i = 0; i < song.ts; i++) play(i, 0.9, notes, i ? 0.45 : 0.6); }
+          else if (style === 'Offbeat') { for (let i = 1; i < song.ts; i += 2) play(i, 0.35, notes, 0.55); }
           else { play(0, song.ts > 3 ? 1.9 : 0.9, notes, 0.55); if (song.ts > 3) play(2, 1.9, notes, 0.45); else play(1, 0.9, notes, 0.4), play(2, 0.9, notes, 0.4); }
           if (cs.bass) { const e = A.voice(ctx, ch, T(barStart), song.ts * spb * 0.95, 36 + c.root, 'Bass guitar', { vel: 0.7 }); if (e > lastEnd) lastEnd = e; }
         }
@@ -457,6 +459,7 @@
           if (st === 'Pad') play(0, song.ts * 0.99, tones, 0.42);
           else if (st === 'Arpeggio') { const arp = tones.concat([tones[0] + 12, tones[1] + 12]); for (let i = 0; i < song.ts * 2; i++) play(i * 0.5, 0.5, [arp[i % arp.length]], 0.5); }
           else if (st === 'Strum') { for (let i = 0; i < song.ts; i++) play(i, 0.9, tones, i ? 0.4 : 0.55); }
+          else if (st === 'Offbeat') { for (let i = 1; i < song.ts; i += 2) play(i, 0.35, tones, 0.5); }
           else if (st === 'Pulse') { for (let i = 0; i < song.ts * 2; i++) play(i * 0.5, 0.38, tones, i % 2 ? 0.28 : 0.38); }
           else if (st === 'Drone') play(0, song.ts * 0.99, [root], 0.6);
           else { play(0, song.ts > 3 ? 1.9 : 0.9, tones, 0.5); if (song.ts > 3) play(2, 1.9, tones, 0.42); }

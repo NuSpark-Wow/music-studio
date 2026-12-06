@@ -211,13 +211,14 @@
       <div class="card col"><h1 style="font-size:32px">Make your own music</h1>
       <p style="margin:0;font-size:16px;color:#ddd8cc;max-width:760px">Write it, arrange it and produce it with real instruments, then download your song. No singing needed. Mr. Paul, your music teacher, tells you what to do next from the corner of every screen.</p>
       ${has ? `<button class="btn primary" style="align-self:flex-start" onclick="MS.go('studio')">▶ Continue “${esc(S.song.title)}”</button>` : ''}
-      <div class="label" style="margin-top:6px">${has ? 'Or start something new' : 'What do you want to do?'}</div>
-      <div class="doors">
-        <button class="door learn" onclick="MS.go('room')"><span class="dic">🎓</span><b>Teach me music</b><span>Short lessons: notes, rhythm, melody, chords, arranging and production. About 3 minutes each.</span></button>
-        <button class="door song" onclick="MS.a.firstSong()"><span class="dic">🎵</span><b>Make a song with me</b><span>Mr. Paul tells you every step. Your first song in about 10 minutes.</span></button>
-        <button class="door pro" onclick="MS.a.newSong()"><span class="dic">🎛</span><b>I know what I'm doing</b><span>Straight into the studio with a blank song.</span></button>
+      <div class="label" style="margin-top:6px">${has ? 'Or start something new' : 'Pick your door'}</div>
+      <div class="doors two">
+        <button class="door learn" onclick="MS.go('learn')"><span class="dic">🎓</span><b>Learn mode</b><span>Music class. Mr. Paul composes an original tune. Tap any symbol to learn it, change notes and hear the difference, try instruments, styles and tempos.</span></button>
+        <button class="door song" onclick="MS.a.playDoor()"><span class="dic">🎹</span><b>Play mode</b><span>Write your own song in the full studio, with Mr. Paul's tips when you want them.</span></button>
       </div>
-      <div class="small muted">You're on <b style="color:var(--amber)">${S.level}</b>: ${({ Basic: 'new to music. Mr. Paul takes you one step at a time to a finished song.', Moderate: 'you know some music words. Mr. Paul coaches and explains why.', Advanced: 'you know your way around. Everything is open and Mr. Paul helps when you ask.' })[S.level]} Change it anytime at the top.</div>
+      ${S.view.playOpen ? `<div class="card col playopts" style="background:var(--panel2);margin:0"><div class="label">Play mode: how do you want to start?</div>
+        <div class="row" style="gap:8px"><button class="btn primary" onclick="MS.a.firstSong()">🎵 Make a song with me (step by step)</button><button class="btn" onclick="MS.a.newSong()">🎛 Blank song (I know what I'm doing)</button></div></div>` : ''}
+      <div class="small muted">Want short lessons first? <a href="#" onclick="MS.go('room');return false" style="color:var(--teal)">The Music Room</a> has 3-minute lessons on notes, rhythm, melody, chords and more.</div>
       <div class="row" style="gap:8px"><button class="btn sm" onclick="MS.a.scan()">📷 Scan sheet music</button><button class="btn sm" onclick="MS.a.openFile()">Open a song file</button></div>
       </div>
       ${MS.myShelf()}
@@ -229,6 +230,7 @@
     }
   };
   MS.a.agree = v => { S.agreed = v; MS.save(); };
+  MS.a.playDoor = () => { S.view.playOpen = !S.view.playOpen; MS.render(); if (S.view.playOpen) setTimeout(() => { const el = document.querySelector('.playopts'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 50); };
   MS.a.newSong = function () {
     const s = MS.blankSong(); s.title = 'Song ' + (MS.songList().length + 1);
     MS.openSong(s); MS.go('studio'); MS.toast('New song started. Your other songs are safe in My Songs.');
@@ -316,7 +318,10 @@
     'Hip-hop': { tempo: 88, mel: ['Synth', 'solo'], har: ['Electric piano', 'solo'], bass: 'Bass guitar', drums: 'Hip-hop', chords: ['Synth', 'Sustained'], bassStyle: 'pop', echo: 0.2, rev: 0.2, d: 'Laid-back beat, synths and keys.' },
     'Soft ballad': { tempo: 70, mel: ['Grand piano', 'solo'], har: ['Violins', 'section'], bass: 'Bass guitar', drums: 'Soft ballad', chords: ['Grand piano', 'Arpeggio'], bassStyle: 'whole', echo: 0.1, rev: 0.45, d: 'Gentle piano and strings.' },
     'March': { tempo: 116, mel: ['Trumpet', 'section'], har: ['French horn', 'section'], bass: 'Tuba', drums: 'March', chords: ['Trombone', 'Block'], bassStyle: 'pop', echo: 0, rev: 0.3, d: 'Brass band with snare drums.' },
-    'World': { tempo: 100, mel: ['Spanish guitar', 'solo'], har: ['Marimba', 'solo'], bass: 'Bass guitar', drums: 'Latin', chords: ['Spanish guitar', 'Strum'], bassStyle: 'pop', echo: 0.05, rev: 0.3, d: 'Sounds from around the world: Latin, Indian, Caribbean.' }
+    'World': { tempo: 100, mel: ['Spanish guitar', 'solo'], har: ['Marimba', 'solo'], bass: 'Bass guitar', drums: 'Latin', chords: ['Spanish guitar', 'Strum'], bassStyle: 'pop', echo: 0.05, rev: 0.3, d: 'Sounds from around the world: Latin, Indian, Caribbean.' },
+    'Blues': { tempo: 84, mel: ['Electric guitar', 'solo'], har: ['Organ', 'solo'], bass: 'Bass guitar', drums: 'Blues shuffle', chords: ['Grand piano', 'Block'], bassStyle: 'walk', echo: 0.1, rev: 0.3, d: 'A slow shuffle with bluesy guitar and organ.' },
+    'Latin': { tempo: 104, mel: ['Trumpet', 'solo'], har: ['Marimba', 'solo'], bass: 'Bass guitar', drums: 'Latin', perc: { congas: 1, shaker: 1 }, chords: ['Grand piano', 'Arpeggio'], bassStyle: 'pop', echo: 0.05, rev: 0.3, d: 'Bright brass, piano and Latin percussion.' },
+    'Reggae': { tempo: 76, mel: ['Electric piano', 'solo'], har: ['Organ', 'solo'], bass: 'Bass guitar', drums: 'Reggae', chords: ['Electric guitar', 'Offbeat'], bassStyle: 'pop', echo: 0.2, rev: 0.3, d: 'Laid-back groove with the off-beat guitar chop.' }
   };
   // three sub-styles under each style: each changes the background layers and a few sounds
   const L = (preset, vol, extra) => Object.assign({ preset, vol: vol || 0.55 }, extra || {});
@@ -331,6 +336,9 @@
     'Hip-hop': { 'Lo-fi keys': { layers: [L('Electric piano', 0.55)], tempo: -8 }, 'Synth bounce': { layers: [L('Synth pulse', 0.5)] }, 'Soul sample': { layers: [L('Organ pad', 0.55), L('String pad', 0.45)] } },
     'Soft ballad': { 'Piano and strings': { layers: [L('String pad', 0.55)] }, 'Acoustic': { layers: [L('Guitar strum', 0.55)], mel: ['Acoustic guitar', 'solo'], chordsOff: true }, 'Choir glow': { layers: [L('Choir ooh', 0.55)] } },
     'March': { 'Brass band': { layers: [L('Brass swells', 0.6)] }, 'Fife and drum': { layers: [], mel: ['Flute', 'section'], chordsOff: true }, 'Grand parade': { layers: [L('Brass swells', 0.7), L('Low drone', 0.55)] } },
+    'Blues': { 'Chicago electric': { layers: [L('Organ pad', 0.55)] }, 'Piano blues': { layers: [], mel: ['Grand piano', 'solo'] }, 'Acoustic blues': { layers: [], mel: ['Acoustic guitar', 'solo'], har: ['Harmonica', 'solo'], chordsOff: true } },
+    'Latin': { 'Salsa piano': { layers: [L('Piano arpeggio', 0.5)] }, 'Bossa guitar': { layers: [L('Spanish strum', 0.5)], mel: ['Flute', 'solo'], chordsOff: true, tempo: -20 }, 'Mariachi brass': { layers: [L('Brass swells', 0.5)], mel: ['Trumpet', 'section'], chords: ['Spanish guitar', 'Strum'] } },
+    'Reggae': { 'Roots': { layers: [L('Organ pad', 0.45)] }, 'Lovers rock': { layers: [L('String pad', 0.45)], mel: ['Grand piano', 'solo'], tempo: -6 }, 'Island steel': { layers: [L('Steel pan pulse', 0.4)], mel: ['Steel drums', 'solo'] } },
     'World': { 'Latin': { layers: [L('Spanish strum', 0.5)], perc: { congas: 1, shaker: 1 }, chordsOff: true }, 'Indian': { layers: [L('Tanpura drone', 0.6)], mel: ['Sitar', 'solo'], har: ['Bansuri', 'solo'], drums: 'None', perc: { tabla: 1 }, chordsOff: true, tempo: -12 }, 'Caribbean': { layers: [L('Steel pan pulse', 0.4)], mel: ['Steel drums', 'solo'], har: ['Marimba', 'solo'], drums: 'Reggae', perc: { bongos: 1, shaker: 1 }, chords: ['Acoustic guitar', 'Strum'] } }
   };
   MS.applyStyle = function (song, name, subName) {

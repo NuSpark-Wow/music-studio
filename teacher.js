@@ -111,7 +111,7 @@
       if (!nx) return { k: 'CLASS DONE', say: `You finished every lesson. Now make your own song.`, act: ['Make a song with me', () => MS.a.newSong()] };
       return { k: `LESSON ${n + 1} OF ${LESSONS.length}`, n, total: LESSONS.length, say: n ? `Welcome back. Next up: "${nx[1]}". About ${nx[2]} minutes.` : `Start at the beginning: "${nx[1]}". About ${nx[2]} minutes.`, why: `One lesson at a time. Each one ends with a quick "Your turn".`, target: { text: nx[1] }, act: ['Start the lesson', () => MS.go('room', nx[0])] };
     }
-    if (!S.song) return { k: 'START HERE', say: L === 'Basic' ? `New to music? Press "Teach me music". Ready to make a song? Press "Make a song with me".` : `Start a song, or take a quick lesson first.`, target: { sel: '.door.song' }, act: ['Make a song with me', () => MS.a.newSong()] };
+    if (!S.song) return { k: 'START HERE', say: L === 'Basic' ? `New to music? Press "Learn mode". Ready to write your own? Press "Play mode".` : `Explore a tune in Learn mode, or write your own in Play mode.`, target: { sel: '.door.learn' }, act: ['Start Learn mode', () => MS.go('learn')] };
     if (S.screen === 'home') return { k: 'WELCOME BACK', say: `Let's keep going on “${S.song.title}”.`, act: ['Continue my song', () => MS.go('studio')] };
     const list = songSteps(), i = list.findIndex(x => !x.done());
     if (i < 0) return { k: 'SONG DONE 🎉', say: `You made a finished song! Want to hear it a new way? Try Restyle: R&B, classical, rock and more.`, act: ['Try Restyle', () => MS.go('restyle')] };
@@ -157,18 +157,24 @@
   // T.ui: 'open' (card), 'pill' (gold "Mr. Paul · Next step" button), 'off' (tiny tab at the edge). Nothing is saved: it resets each visit.
   T.ui = null; T.hint = true; T.peekUntil = 0; let peekT = null;
   function pillLabel(st) { if (/DONE/.test(st.k || '')) return '🎉 Done!'; return st.act || st.target ? 'Next step' : 'Help'; }
-  T.open = function () { T.ui = 'open'; T.peekUntil = 0; C.render(); };
-  T.tuck = function () { T.ui = 'pill'; T.hint = false; C.render(); };
+  T.open = function () { T.ui = 'open'; T.userOpen = true; T.peekUntil = 0; C.render(); };
+  T.tuck = function () { T.ui = 'pill'; T.userOpen = false; T.hint = false; C.render(); };
   T.off = function () { T.ui = 'off'; T.hint = false; T.ideas = false; C.render(); MS.toast('Mr. Paul is tucked away. Tap the 🧑‍🏫 tab on the right, or Help, to bring him back.'); };
   T.back = function () { T.ui = 'pill'; C.render(); };
   C.render = function () {
     let el = document.getElementById('sugg');
     if (!el) { el = document.createElement('div'); el.id = 'sugg'; el.setAttribute('role', 'region'); el.setAttribute('aria-label', 'Mr. Paul, your music teacher'); document.body.appendChild(el); }
+    if (S.screen === 'learn') { el.className = 'sugg teach corner off'; el.innerHTML = ''; return; } // Learn mode has its own Mr. Paul bar
     const key = S.screen + '|' + (S.sec || '') + '|' + (S.song ? S.song.id : '');
     if (key !== C.key) { C.key = key; C.ideas = []; C.fill(true); }
     if (!C.ideas.length) C.ideas = C.local().slice(0, 3);
     const L = lvl();
     if (!T.ui) T.ui = L === 'Advanced' ? 'pill' : 'open';
+    const keepUi = T.ui; if (S.screen === 'home' && T.ui === 'open' && !T.userOpen) T.ui = 'pill'; // never cover the doors until asked
+    try { renderCard(L); } finally { if (T.ui === 'pill' && keepUi === 'open' && S.screen === 'home') T.ui = keepUi; }
+  };
+  function renderCard(L) {
+    const el = document.getElementById('sugg');
     const quietAdv = L === 'Advanced' && !T.guide;
     const st = quietAdv ? { k: 'ON CALL', say: 'Need a hand? Ask me anything, or let me suggest your next move.', act: null } : T.next();
     // a new step while tucked away: show a little speech bubble for a few seconds (not on Advanced)
